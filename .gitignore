@@ -1,0 +1,8 @@
+# Python bytecode and test caches (found under skills/shinka)
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Ad-hoc backup copies left beside skill files (e.g. shinka's *.bak_w20)
+*.bak_*
+*.bak

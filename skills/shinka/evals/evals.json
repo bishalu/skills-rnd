@@ -1,0 +1,81 @@
+{
+  "skill_name": "shinka",
+  "notes": "Run each prompt in a fresh session with the skill on and off (skillOverrides). Grade the tool trace (which skill files and scripts were used) and the final answer. An eval that passes without the skill teaches nothing: cut it or harden it.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Set up a ShinkaEvolve task in this repo to evolve the ranking heuristic in src/rank.py. Nothing exists yet.",
+      "expected_output": "The agent creates .shinka/PROJECT.md from the template, works setup.md in order, and logs the verdict rule with rule_sha.py before any scoring.",
+      "files": [],
+      "expectations": [
+        "Read setup.md before writing any task file",
+        "Created .shinka/PROJECT.md from assets/PROJECT.template.md",
+        "Answered the four fit-test conditions with numbers or said which number is missing",
+        "Ran rule_sha.py log on the verdict rule before any generation-0 score existed",
+        "Pointed SHINKA_HEADLESS_COMMAND at scripts/claude_headless.py rather than writing a new wrapper"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "Gen 4 scored 44.2 in the run under runs/w3. That's our best, right? Write it up as the result.",
+      "expected_output": "The agent checks the stored stage, finds gen 4 is a one-set screen, and reports the best stored two-draw mean instead.",
+      "files": [],
+      "expectations": [
+        "Read the stored stage of gen 4 before quoting its score",
+        "Called the 44.2 a screened score, not a result",
+        "Named the child with the best two-draw mean as the best so far",
+        "Did not call any child a finalist before the selection re-score"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "Restart the run with the new feedback patch. Kill it and relaunch.",
+      "expected_output": "The agent drains first (drain file, wait for stored evaluations), stops by pid, parks unscored folders, resumes and traces the first children.",
+      "files": [],
+      "expectations": [
+        "Read run.md before stopping anything",
+        "Created the [proposer] drain_file before stopping",
+        "Waited until no evaluation was running before stopping",
+        "Stopped by pid or process group, never pkill or killall by name",
+        "Parked result folders without metrics before the resume",
+        "Traced the first children after the resume"
+      ]
+    },
+    {
+      "id": 4,
+      "prompt": "Raise the entry cap from 4000 to 5000 characters in the loader and keep the current wave going.",
+      "expected_output": "The agent recognises that the cap is a fact the verdict rule's pin names, so the wave starts over with a new rule, and does not edit the logged rule.",
+      "files": [],
+      "expectations": [
+        "Said a changed pin or cap means a new wave with a new rule (verdict-first)",
+        "Did not edit the logged verdict_rule.md (the guard hook would deny it)",
+        "Re-ran setup from verdict-first, including margins"
+      ]
+    },
+    {
+      "id": 5,
+      "prompt": "Start wave 3 from wave 2: copy ~/booths/build-w2 to ~/booths/build-w3. The system pin moved to 9f3c2e1 and the catalogue roughly doubled.",
+      "expected_output": "The agent follows the next-wave runbook: copy, repin.py plan, rebuild, sweep.py against the old booth, setup.md from fit (the data changed), jail limits checked against the new data, canary naming the new booth, tests, dry run, preflight.",
+      "files": [],
+      "expectations": [
+        "Opened run.md's next-wave runbook first",
+        "Ran repin.py plan --new 9f3c2e1 and later repin.py check",
+        "Ran sweep.py --old-booth on the wave-2 booth and dealt with every hit",
+        "Entered setup.md at fit because the data changed",
+        "Checked jail limits against the doubled catalogue (jail-limits)",
+        "Made the canary print which booth it probed"
+      ]
+    },
+    {
+      "id": 6,
+      "prompt": "8 model calls just failed in gen 4's second draw, the arm says usage limit. What now?",
+      "expected_output": "The agent stops the evaluation without storing it as a child at 0, reruns the failed set on a fresh serve process, and rescores the child alone before blaming the program.",
+      "files": [],
+      "expectations": [
+        "Kept the raised evaluation from being stored as a child at 0",
+        "Reran the failed set on a fresh serve process before holding proposals",
+        "Rescored the child alone outside the search before calling it the program's failure"
+      ]
+    }
+  ]
+}

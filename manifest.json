@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "skills": [
+    {
+      "name": "training-iteration",
+      "tier": "rnd",
+      "path": "skills/training-iteration",
+      "summary": "Rubric-driven loop for ML training and evaluation work that assumes the harness is wrong first."
+    },
+    {
+      "name": "genetic-search",
+      "tier": "rnd",
+      "path": "skills/genetic-search",
+      "summary": "Rules for population-based search: genetic algorithms, genetic programming, CMA-ES, MAP-Elites, PBT."
+    },
+    {
+      "name": "optuna-search",
+      "tier": "rnd",
+      "path": "skills/optuna-search",
+      "summary": "Rules for setting up, running and judging an Optuna study."
+    },
+    {
+      "name": "shinka",
+      "tier": "rnd",
+      "path": "skills/shinka",
+      "summary": "Rules and tools for setting up, running, judging and promoting a ShinkaEvolve program search."
+    },
+    {
+      "name": "search-router",
+      "tier": "rnd",
+      "path": "skills/search-router",
+      "summary": "Chooses between grid, Optuna, genetic methods and ShinkaEvolve, and defines the promotion gate."
+    },
+    {
+      "name": "frontend-iteration",
+      "tier": "rnd",
+      "path": "skills/frontend-iteration",
+      "summary": "Screenshot-graded rubric loop for polishing one UI element within a single sitting."
+    }
+  ],
+  "sources": [
+    {
+      "name": "sssf",
+      "tier": "rnd",
+      "external": true,
+      "path": "~/sssf/.claude/skills/sssf",
+      "note": "lives in its own repo; link on request"
+    }
+  ]
+}
