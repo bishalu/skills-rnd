@@ -1,0 +1,16 @@
+{
+  "_comment": "Merged into a project's .claude/settings.local.json by skills-rnd's scripts/project-settings.py apply dispatch-sandbox-agents, and taken back by remove. {{SKILL_FILE_SH:<file>}} becomes the shell-quoted absolute path of <file> in the skills-rnd checkout the project's link points at, never the link itself: the link sits in the project's tree, where a merged branch could replace the gate with its own files. The gate refuses commands, which is why it is a separate step from link.sh link. When the gate's file is missing (the skills-rnd checkout is on a branch without it), the command refuses only a command that names agent-sandbox, the launches, enters and landings the gate exists for, instead of every Bash call.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f={{SKILL_FILE_SH:hooks/sandbox_ce_gate.py}}; if [ -f \"$f\" ]; then exec python3 \"$f\"; fi; if grep -q agent-sandbox; then echo \"CE gate missing: $f. Put the skills-rnd checkout back on a branch that has it, or run project-settings.py remove dispatch-sandbox-agents.\" >&2; exit 2; fi"
+          }
+        ]
+      }
+    ]
+  }
+}

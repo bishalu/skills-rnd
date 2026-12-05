@@ -23,7 +23,9 @@ link, per name:
   the link path is never overwritten.
 
 unlink removes only a symlink, and drops the exclude line unless another
-worktree of the same repo still has that link.
+worktree of the same repo still has that link. It refuses while the project's
+.claude/settings.local.json still names the skill (its link or its folder
+here): run `project-settings.py remove <name>` first.
 
 Each new worktree needs its own `link.sh link`: links are never committed.
 
@@ -177,6 +179,12 @@ do_link() {
 
 do_unlink() {
   local n=$1 dest="$top/.claude/skills/$1" entry="/.claude/skills/$1"
+  # A hook or rule left pointing into a removed link fails on every call it matches (a missing
+  # hook script makes Claude Code refuse every Bash command), so the settings go first.
+  if [[ -L $dest && -f "$top/.claude/settings.local.json" ]] \
+      && grep -qF -e "/.claude/skills/$n/" -e "${SRC[$n]}/" "$top/.claude/settings.local.json"; then
+    die "$n: $top/.claude/settings.local.json still names skill $n; run 'project-settings.py remove $n' first"
+  fi
   if [[ -L $dest ]]; then
     rm -f "$dest"
     echo "unlinked $n: removed $dest"

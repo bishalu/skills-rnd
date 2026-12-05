@@ -9,7 +9,7 @@ by it.
 
 Claude Code loads every skill under `~/.claude/skills` in every session, and each one costs part of the skill-listing
 budget whether or not the session needs it. The skills here are domain-specific (job applications, ML training,
-parameter and program search, front-end polish), so they stay out of the global folder. A project opts in with a
+parameter and program search, front-end polish, unattended sandboxed agents), so they stay out of the global folder. A project opts in with a
 symlink at `<project>/.claude/skills/<name>`, which Claude Code picks up as a project skill.
 
 ## Skills
@@ -22,6 +22,8 @@ symlink at `<project>/.claude/skills/<name>`, which Claude Code picks up as a pr
 | `shinka` | ShinkaEvolve program search: setup, runs, verdicts, promotion |
 | `search-router` | Picks the search method and defines the promotion gate |
 | `frontend-iteration` | Screenshot-graded polish loop for one UI element |
+| `milestone-supervisor` | Supervises a spec's numbered milestones built unattended in agent-sandbox runs |
+| `dispatch-sandbox-agents` | Dispatches one-off jobs and tickets to agent-sandbox runs; ships the CE gate hook |
 
 `manifest.json` is the source of truth; `scripts/link.sh list` prints it.
 
@@ -68,11 +70,51 @@ worktree's link is ignored immediately.
 
 ```bash
 scripts/link.test.sh
+uv run --with pytest pytest -q scripts skills/dispatch-sandbox-agents skills/milestone-supervisor
+bash skills/milestone-supervisor/run-milestones.test.sh   # the driver, about 20 minutes; run it alone
 ```
 
 Runs `link.sh` against throwaway repositories under `$TMPDIR` (default `/tmp`) with a fake `$HOME`: a plain repo, a
 `git worktree`, refusal outside a git tree, refusal over a real directory and over a foreign symlink, an un-ignorable
 path, idempotent re-link, unlink, and a clean `git status --porcelain` after linking.
+
+## Hooks and permission rules
+
+Some skills need more than a link: `dispatch-sandbox-agents` ships `sandbox_ce_gate.py`, a `PreToolUse` hook on Bash
+that refuses sandbox launches and landings that skip the Compound Engineering lifecycle, and `milestone-supervisor`
+needs permission rules and an auto-mode line so its driver can launch unattended runs. A hook that refuses
+commands never arrives with a link, so this is a second, explicit step per project:
+
+```bash
+cd ~/code/myproject
+/path/to/skills-rnd/scripts/link.sh link milestone-supervisor dispatch-sandbox-agents
+/path/to/skills-rnd/scripts/project-settings.py apply dispatch-sandbox-agents milestone-supervisor --dry-run
+/path/to/skills-rnd/scripts/project-settings.py apply dispatch-sandbox-agents milestone-supervisor
+
+# opt out: settings first, then the links
+/path/to/skills-rnd/scripts/project-settings.py remove dispatch-sandbox-agents milestone-supervisor
+/path/to/skills-rnd/scripts/link.sh unlink milestone-supervisor dispatch-sandbox-agents
+```
+
+`apply` merges each skill's `project-settings.json` into the project's `.claude/settings.local.json`, which Claude
+Code reads for that project and git never sees (it adds the path to `info/exclude`, like a link, and refuses when
+git would not ignore it). Lists are unioned, a hook joins the existing matcher beside the owner's own hooks, a rerun
+changes nothing, and `--dry-run` prints the diff. It refuses a skill that is not linked. The paths it writes name the skill in this checkout,
+not the link: the link sits in the project's tree, where a merged branch can replace it, and the gate and the allowed
+driver must not run what a branch brought in. A hook command whose script is missing would make Claude Code refuse every Bash call, so the
+gate's command checks for its file first: with the file gone (this checkout on a branch without the skill) it refuses
+only commands that name `agent-sandbox`, and says why. `link.sh unlink` refuses while the settings still name the
+skill. `remove` takes back only what `apply` added (recorded in the worktree's git dir), so rules the owner
+already had stay. Like links, the settings are per worktree.
+
+The gate's in-sandbox half, `hooks/ce_lifecycle_guard.py`, is seeded into each sandbox's own Claude home from
+agent-sandbox's templates, not registered here; see `skills/dispatch-sandbox-agents/SKILL.md`.
+
+Two rules from the milestone supervisor hold in any project that links it: agents and subagents it launches run on
+Opus at most, and no host `/login` runs while a milestone sandbox does (it revokes the token the agent inside holds).
+
+These two skills came from [agent-skill-stack](https://github.com/bishalu/agent-skill-stack), where their history up
+to the move stays.
 
 ## Manifest format
 
@@ -109,6 +151,8 @@ skills/<name>/      the skills, one folder each
 manifest.json       names, paths and one-line summaries
 scripts/link.sh     link, unlink, list
 scripts/link.test.sh
+scripts/project-settings.py        a linked skill's hooks and rules, per project
+scripts/project-settings_test.py
 ```
 
 ## License
