@@ -84,7 +84,8 @@ def test_apply_joins_the_existing_bash_matcher_and_keeps_everything_else(env, pr
     assert [m["matcher"] for m in s["hooks"]["PreToolUse"]] == ["Bash", "Write"]
     bash = s["hooks"]["PreToolUse"][0]["hooks"]
     assert bash[0]["command"] == "python3 ~/.claude/hooks/audit.py"
-    assert gate_commands(s) == [f"python3 {shlex.quote(str(GATE_FILE))}"]
+    (cmd,) = gate_commands(s)
+    assert cmd.startswith(f"f={shlex.quote(str(GATE_FILE))};")
     assert s["hooks"]["Stop"] == OWNER["hooks"]["Stop"]
 
 
@@ -131,6 +132,23 @@ def test_the_registered_command_runs_from_a_path_with_spaces(env, project):
     r = subprocess.run(cmd, shell=True, input='{"tool_name":"Bash","tool_input":{"command":"true"}}',
                        capture_output=True, text=True, env=env, check=False)
     assert r.returncode == 0 and r.stdout == "" and r.stderr == "", (cmd, r)
+
+
+def test_a_missing_gate_refuses_only_agent_sandbox_commands(env, project, tmp_path):
+    link(env, project, GATE)
+    assert run(env, "apply", GATE, "--project", str(project)).returncode == 0
+    (cmd,) = gate_commands(settings(project))
+    cmd = cmd.replace(shlex.quote(str(GATE_FILE)), shlex.quote(str(tmp_path / "gone" / "sandbox_ce_gate.py")))
+
+    def hook(command: str) -> subprocess.CompletedProcess[str]:
+        payload = json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
+        return subprocess.run(["bash", "-c", cmd], input=payload, capture_output=True, text=True, env=env, check=False)
+
+    r = hook("ls -la")
+    assert r.returncode == 0 and r.stderr == "", r
+    for c in ("agent-sandbox run . --prompt-file p.md", "git merge " + "agent-sandbox/abc123"):
+        r = hook(c)
+        assert r.returncode == 2 and "CE gate missing" in r.stderr and "project-settings.py remove" in r.stderr, (c, r)
 
 
 def test_a_moved_gate_path_is_updated_in_place(env, project):

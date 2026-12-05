@@ -95,7 +95,7 @@ def hook_identity(name: str, command: str) -> str:
 
     Matches the skills-rnd path and a link path (/.claude/skills/<name>/...) alike.
     """
-    m = re.search(rf"/skills/{re.escape(name)}/[^'\s\"]+", command)
+    m = re.search(rf"/skills/{re.escape(name)}/[^'\s\";]+", command)
     return m.group(0) if m else command
 
 
