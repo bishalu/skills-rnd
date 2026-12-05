@@ -53,8 +53,9 @@ CE lifecycle (mandatory, owned by the engineering router, in this order):
 ```
 
 The gate ships with this skill: [`hooks/sandbox_ce_gate.py`](hooks/sandbox_ce_gate.py), a
-`PreToolUse` hook on Bash. Register it once with `scripts/install.sh --hooks` in the skill
-stack; `--hooks --dry-run` prints the change first. It then holds three moments:
+`PreToolUse` hook on Bash. Register it per project with
+`scripts/project-settings.py apply dispatch-sandbox-agents` in skills-rnd, after linking the
+skill; `--dry-run` prints the change first. It then holds three moments:
 
 - **At launch:** it refuses an `agent-sandbox run` whose prompt lacks the block, a mount of `~/.aws` or a `.env`, or an Opus launch over the cap. It grades the spec (the ticket's plan unit, or the job prompt) as detailed or thin and records what the run owes in `~/agent-sandbox/ce-expect/`.
 - **While a run works:** it refuses `agent-sandbox enter <id> -- <cmd>` while that run's prompt run is still going, because entering with a command overwrites the run's status record. Interactive `enter <id>` passes, and so does `claude -p --resume <session>` once the run has stopped, provided the resume prompt names `compound-engineering:ce-code-review` exactly whenever the run has not run it yet. A resume re-sends no lifecycle block, and a resumed run once read "run ce-code-review" as the built-in `code-review`.

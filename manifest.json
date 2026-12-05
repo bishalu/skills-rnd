@@ -36,6 +36,18 @@
       "tier": "rnd",
       "path": "skills/frontend-iteration",
       "summary": "Screenshot-graded rubric loop for polishing one UI element within a single sitting."
+    },
+    {
+      "name": "milestone-supervisor",
+      "tier": "rnd",
+      "path": "skills/milestone-supervisor",
+      "summary": "Supervises a spec's numbered milestones built unattended by sandboxed agents running the Compound Engineering loop."
+    },
+    {
+      "name": "dispatch-sandbox-agents",
+      "tier": "rnd",
+      "path": "skills/dispatch-sandbox-agents",
+      "summary": "Dispatches unattended work to agent-sandbox runs and lands their branches; ships the CE gate hook."
     }
   ],
   "sources": [

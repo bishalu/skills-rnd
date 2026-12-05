@@ -2,7 +2,17 @@
 
 Done once per project. When every item below holds, return to `SKILL.md` and start at step 1.
 
-Start with `run-milestones.sh init` from the repository's top level. It writes the files sections 2 and 6 describe from the templates next to the driver (`.milestones/config`, `.milestones/standing-rules.md`, `.milestones/STATUS.md`, `.compound-engineering/config.yaml`, `compound-packs/milestones/README.md`), never overwriting one that exists, adds `logs/` and `.milestones/config.local` to `.gitignore`, and prints what is still yours to fill in. The sections below say what each file must end up holding.
+These skills come from skills-rnd and are linked per project, never installed globally. From the project's top level, link both (the supervisor dispatches through `dispatch-sandbox-agents`), then opt the project in to the gate hook and the permission rules of section 7:
+
+```bash
+/path/to/skills-rnd/scripts/link.sh link milestone-supervisor dispatch-sandbox-agents
+/path/to/skills-rnd/scripts/project-settings.py apply dispatch-sandbox-agents milestone-supervisor --dry-run   # read the diff
+/path/to/skills-rnd/scripts/project-settings.py apply dispatch-sandbox-agents milestone-supervisor
+```
+
+Each worktree of the project needs both steps again: neither the links nor `.claude/settings.local.json` are committed.
+
+Then run `run-milestones.sh init` from the repository's top level. It writes the files sections 2 and 6 describe from the templates next to the driver (`.milestones/config`, `.milestones/standing-rules.md`, `.milestones/STATUS.md`, `.compound-engineering/config.yaml`, `compound-packs/milestones/README.md`), never overwriting one that exists, adds `logs/` and `.milestones/config.local` to `.gitignore`, and prints what is still yours to fill in. The sections below say what each file must end up holding.
 
 ## 1. The spec has gates
 
@@ -108,16 +118,16 @@ The prompt the driver assembles, in order: pointer to the spec section and its a
 
 ## 7. Permission rules for the supervising session
 
-The driver switches the agent's permission prompts off, which the supervising session's own permission layer reads as creating an unsafe agent unless told otherwise. In `~/.claude/settings.json`:
+The driver switches the agent's permission prompts off, which the supervising session's own permission layer reads as creating an unsafe agent unless told otherwise. `project-settings.py apply milestone-supervisor` writes these into the project's own `.claude/settings.local.json` (git-ignored, this clone only) from [`project-settings.json`](project-settings.json) next to this file, and `project-settings.py remove milestone-supervisor` takes back exactly those entries:
 
-- `permissions.allow`: the driver by absolute path; the `agent-sandbox` verbs `status`, `list`, `doctor`, `memlog show`, `enter` and `run`; the read-only `systemctl --user` verbs `status`, `list-units` and `is-active`; and `Edit`/`Write` on `**/.milestones/STATUS.md`, `**/.milestones/notes-*.md`, `**/.milestones/evaluation-*.md` and `**/.milestones/mutations/**`.
+- `permissions.allow`: the driver by absolute path, through the project's link; the `agent-sandbox` verbs `status`, `list`, `doctor`, `memlog show`, `enter` and `run`; the read-only `systemctl --user` verbs `status`, `list-units` and `is-active`; and `Edit`/`Write` on `**/.milestones/STATUS.md`, `**/.milestones/notes-*.md`, `**/.milestones/evaluation-*.md` and `**/.milestones/mutations/**`.
 - `autoMode.environment`: one line stating that the driver launches agents inside rootless containers behind a scoped key, that the skip-permissions flag inside the sandbox is by design, that running the driver and those `agent-sandbox` verbs and editing the STATUS, notes, evaluation and mutation-patch records is routine supervisor work, and that editing the driver or the gate config is not.
 
 Without both, the session stops at launch and the owner has to approve by hand each time.
 
 `APPROVAL_MODE` in `.milestones/config` decides the other half of an unattended run. It is `supervisor` by default: the supervisor records the delivery approvals itself, marked `by=supervisor` with a reason, so a spec runs end to end without the owner at the terminal. Set it to `owner` to make every one of them a typed confirmation instead. A criterion waiver stays the owner's in both modes. See "Owner approvals" in SKILL.md.
 
-What stays prompting, and why. The driver calls `systemd-run --user` itself, so the session needs no rule for it, and a `systemd-run` or bare `systemctl --user` rule would run any host command without a prompt. `agent-sandbox rm`, `clean`, `build` and `config set` destroy work or change every later launch. `.milestones/config`, `config.local` and `standing-rules.md` stay prompting because the driver sources the config as shell and the allowed driver rule then runs it: an allowed edit there, or to the skill folder, would be an allowed arbitrary command. `.milestones/approvals/` and `.milestones/acceptance/` never get a write rule either: they are written only by the `approve` and `accept` verbs, which check the confirmation and the seals, and an editor rule would let anything else write a line that reads as approved. The skill is edited in its source repository and installed as a link, never in place. The skill stack's installer only adds rules, so a broader rule an older install wrote stays in `settings.json` until the owner removes it; the stack's bootstrap test fails if its snippet ever grants one again.
+What stays prompting, and why. The driver calls `systemd-run --user` itself, so the session needs no rule for it, and a `systemd-run` or bare `systemctl --user` rule would run any host command without a prompt. `agent-sandbox rm`, `clean`, `build` and `config set` destroy work or change every later launch. `.milestones/config`, `config.local` and `standing-rules.md` stay prompting because the driver sources the config as shell and the allowed driver rule then runs it: an allowed edit there, or to the skill folder, would be an allowed arbitrary command. `.milestones/approvals/` and `.milestones/acceptance/` never get a write rule either: they are written only by the `approve` and `accept` verbs, which check the confirmation and the seals, and an editor rule would let anything else write a line that reads as approved. The skill is edited in skills-rnd and linked into the project, never edited through the link in a project. `project-settings.py` only adds the fragment's rules and removes only those, so a broader rule written by hand stays until the owner removes it; skills-rnd's `scripts/project-settings_test.py` fails if a fragment ever grants one.
 
 ## 8. Credentials the sandbox borrows
 

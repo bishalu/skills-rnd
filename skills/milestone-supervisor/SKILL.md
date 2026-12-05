@@ -7,6 +7,11 @@ description: "Supervise a spec's numbered milestones built unattended by sandbox
 
 Three roles. The **owner** is the human. The **supervisor** is this session: long-lived, on the host, holding the owner's tools and credentials. A **milestone agent** is one autonomous Claude Code run inside a disposable sandbox worktree, owning one milestone through the Compound Engineering loop. The agent plans, builds, reviews, commits and writes learnings. The supervisor verifies, fixes the environment, ships, and carries knowledge between milestones. Neither does the other's job, and neither approves anything: approvals are the owner's, typed at a terminal.
 
+Two rules hold for the whole run, whatever else this file says:
+
+- Agents and subagents the supervisor launches run on Opus at most. Never give them a stronger model than Opus, even when the supervising session runs on one.
+- Never run a host `/login` while a milestone sandbox is running. It revokes the token the agent inside is using.
+
 A project without a `.milestones/` folder is not set up: read [`SETUP.md`](SETUP.md) and do that first. Everything below assumes the driver, the folder, the CE config and the permission rules from there exist. The driver's header comment (`run-milestones.sh` next to this file) is the reference for every verb, key and refusal; this file says when to use them.
 
 ## How the agent uses Compound Engineering
@@ -38,10 +43,10 @@ Done when the notes hold nothing a learning, a pack rule or the spec already say
 
 ### 2. Launch
 
-From the project root:
+From the project root, with `<root>` written out as the project's absolute path (the permission rule from [`SETUP.md`](SETUP.md) section 7 matches the literal command, and the skill is linked into the project, not installed globally):
 
 ```
-~/.claude/skills/milestone-supervisor/run-milestones.sh N [--sandbox ID]
+<root>/.claude/skills/milestone-supervisor/run-milestones.sh N [--sandbox ID]
 ```
 
 A launch writes `.milestones/acceptance/N.json` from the milestone's `Exit:` paragraph when it is absent, and refuses (exit 2, nothing launched) when the record and that paragraph disagree or when no criteria extract: the record is the single copy of the exit criteria. The brief carries them as `N.c<i>: <text>` lines with the rule to cite the ids in the plan and report rather than restate them, so the report's measurements line up with the acceptance record without a second copy to drift.
@@ -81,7 +86,7 @@ A vanished run is usually not a crash: the agent finished one long assistant tur
 
 **A finishing turn states the invariant and the evidence, not a cause.** Say what must hold ("every milestone 14 flow passes in a full run"), quote what shows it does not (the run, the step, the line), and list the remaining steps in order. A theory of the cause goes after both, labelled as a hypothesis the agent may discard. Three times in two days the supervisor's guessed cause was wrong while the stated constraint did the work: milestone 13's parallel workers, milestone 21's two session rows, and the repository lock blamed for milestone 14's stall, which milestone 14 measured at 0.002 s of wait and traced to a live model call with no deadline. Every `--continue` counts against the milestone's finishing-turn budget. Auth-expired needs the owner's re-login before the finishing turn.
 
-While a sandbox runs, the supervisor stays light on the host: at most two of its own subagents at once, no `agent-sandbox build` (the guard refuses it while a container runs), no second milestone unless the lane test above clears it, and no full `install.sh` of the skill stack (it reinstalls plugins the sandboxes mount; switch only the skill link). The memory log under `agent-sandbox memlog show` tells whether the run approached the floor; write that into the review.
+While a sandbox runs, the supervisor stays light on the host: at most two of its own subagents at once, no `agent-sandbox build` (the guard refuses it while a container runs), no second milestone unless the lane test above clears it, and no full `install.sh` of the skill stack (it reinstalls plugins the sandboxes mount; `install.sh --config-only` is safe). The memory log under `agent-sandbox memlog show` tells whether the run approached the floor; write that into the review.
 
 **Roll call.** Whatever returns control — a watch firing, a background command finishing, a subagent reporting, the owner speaking — starts with `run-milestones.sh resume --auto-recover`, `run-milestones.sh status` and a look at every background job this session started, before anything else. Then act on everything that moved, not only the thing that spoke.
 
@@ -148,8 +153,8 @@ Done when no report in the repo describes a state that is no longer true, and ev
 Nothing merges itself; the sandbox cannot push. From the project root, on the integration branch:
 
 ```
-~/.claude/skills/milestone-supervisor/run-milestones.sh integrate <sandbox-id> [N]
-~/.claude/skills/milestone-supervisor/run-milestones.sh integrate <sandbox-id> [N] --evidence logs/milestones/evidence/<bundle>
+<root>/.claude/skills/milestone-supervisor/run-milestones.sh integrate <sandbox-id> [N]
+<root>/.claude/skills/milestone-supervisor/run-milestones.sh integrate <sandbox-id> [N] --evidence logs/milestones/evidence/<bundle>
 ```
 
 The two forms run the same checks and the same delivery guard; `--evidence` only replaces the gate run with a sealed bundle of the existing merge. In order, `integrate`:
@@ -176,7 +181,7 @@ A refusal or failure after the merge pushes nothing and keeps the merge local; t
 After a gate fails, and before an `integrate` or `--gate` that would gate the same code again, ask what the recorded evidence says:
 
 ```
-uv run ~/.claude/skills/milestone-supervisor/grade.py compare N
+uv run .claude/skills/milestone-supervisor/grade.py compare N
 ```
 
 Always through `uv run`: the answer comes from duckdb, and a bare `python3` answers `unknown`. Act on its `retry` line:
@@ -187,7 +192,7 @@ Always through `uv run`: the answer comes from duckdb, and a bare `python3` answ
 
 The driver records the same answer on the attempt as a `retry` event and refuses nothing, so a gate spent against a `decline` shows in the report as advice ignored. `run-milestones.sh spend N` shows the attempt budgets as `budget_guard` counts them, with the failed gates split into environment and code failures. A comparison verdict never grounds a budget extension: `approve --as supervisor` refuses a budget entry whose only support is its comparison field.
 
-`integrate` writes the milestone's grade record into its STATUS commit. When `chain.log` says it could not, run `python3 ~/.claude/skills/milestone-supervisor/grade.py record N` yourself. When the owner is next present, ask for their minutes and anything the milestone missed, and amend the same line with `--owner-minutes`, `--missed` and `--regression`.
+`integrate` writes the milestone's grade record into its STATUS commit. When `chain.log` says it could not, run `python3 .claude/skills/milestone-supervisor/grade.py record N` yourself. When the owner is next present, ask for their minutes and anything the milestone missed, and amend the same line with `--owner-minutes`, `--missed` and `--regression`.
 
 Done when `chain.log` holds the `delivery milestone=N` line and the push, the milestone's STATUS row shows the merged commit, `run-milestones.sh audit` reads `verified` for it, and `grades.jsonl` has its line.
 

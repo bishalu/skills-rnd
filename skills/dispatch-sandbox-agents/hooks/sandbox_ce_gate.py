@@ -37,7 +37,7 @@ are not gated. Neither is a landing that names a commit rather than the branch
 (`cherry-pick FETCH_HEAD`), nor a launch through a nested shell. The gate holds the
 lifecycle for a cooperating operator; the host-reviewed marker is the only receipt.
 
-Installed by `scripts/install.sh --hooks` in the agent-skill-stack repo. Tested by
+Registered per project by `scripts/project-settings.py apply dispatch-sandbox-agents` in skills-rnd. Tested by
 sandbox_ce_gate_test.py next to this file. Stdlib only, by design: it runs on every Bash
 call the owner makes.
 """
