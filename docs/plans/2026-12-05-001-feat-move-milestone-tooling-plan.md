@@ -68,10 +68,12 @@ registering them, and its docs, router and eval stop naming them as installed.
   project's link, `<root>/.claude/skills/milestone-supervisor/...`. The driver finds its siblings through
   `readlink -f "${BASH_SOURCE[0]}"`, so it needs no change.
 - **KTD3 `scripts/project-settings.py`.** Per-skill fragments `skills/<name>/project-settings.json` hold the hook
-  and the permission rules, with `{{SKILL_DIR}}` for the skill's link path in the project. `apply <name>...` unions
+  and the permission rules, with `{{SKILL_DIR}}` for the skill in the skills-rnd checkout the link points at (not
+  the link: a merged branch can replace a link in the project's tree, and the gate must not run its files). `apply <name>...` unions
   them into `<top>/.claude/settings.local.json` (excluded through `info/exclude` like a link, confirmed with
-  `git check-ignore`), `--dry-run` prints a unified diff and writes nothing, `remove <name>...` drops exactly the
-  fragment's entries. It refuses when the skill is not linked (a registered hook whose file is missing blocks every
+  `git check-ignore`), `--dry-run` prints a unified diff and writes nothing, `remove <name>...` drops only the entries apply
+  added (recorded per worktree in the git dir), so the owner's own identical rules stay. No fragment grants
+  `agent-sandbox run`/`enter` (they take `--mount`, `--direct` and a command); the driver launches runs itself. It refuses when the skill is not linked (a registered hook whose file is missing blocks every
   Bash call). `link.sh unlink` refuses while `settings.local.json` still names the skill's folder.
 - **KTD4 The stack retires what it wrote.** `install.sh` (full and `--config-only`) removes a `PreToolUse` command
   naming `skills/dispatch-sandbox-agents/hooks/sandbox_ce_gate.py`, and the exact permission rules and environment

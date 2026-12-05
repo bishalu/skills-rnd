@@ -99,10 +99,12 @@ cd ~/code/myproject
 `apply` merges each skill's `project-settings.json` into the project's `.claude/settings.local.json`, which Claude
 Code reads for that project and git never sees (it adds the path to `info/exclude`, like a link, and refuses when
 git would not ignore it). Lists are unioned, a hook joins the existing matcher beside the owner's own hooks, a rerun
-changes nothing, and `--dry-run` prints the diff. It refuses a skill that is not linked, because a registered hook
-whose script is missing makes Claude Code refuse every Bash call; for the same reason `link.sh unlink` refuses while
-the settings still name the skill. `remove` takes back exactly the fragment's entries. Like links, the settings are
-per worktree.
+changes nothing, and `--dry-run` prints the diff. It refuses a skill that is not linked. The paths it writes name the skill in this checkout,
+not the link: the link sits in the project's tree, where a merged branch can replace it, and the gate and the allowed
+driver must not run what a branch brought in. A registered hook whose script is missing makes Claude Code refuse
+every Bash call, so keep this checkout on a branch that has the skill, and `link.sh unlink` refuses while the settings
+still name it. `remove` takes back only what `apply` added (recorded in the worktree's git dir), so rules the owner
+already had stay. Like links, the settings are per worktree.
 
 The gate's in-sandbox half, `hooks/ce_lifecycle_guard.py`, is seeded into each sandbox's own Claude home from
 agent-sandbox's templates, not registered here; see `skills/dispatch-sandbox-agents/SKILL.md`.

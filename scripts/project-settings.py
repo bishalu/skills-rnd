@@ -12,6 +12,10 @@ A skill that needs settings carries skills/<name>/project-settings.json. apply m
 git never sees; remove takes back exactly what apply added; show prints the fragment as it
 would be merged. --dry-run prints the unified diff and writes nothing.
 
+Paths in the fragment name the skill in this checkout of skills-rnd (the link's target), not the
+link: the link sits in the project's tree, where a merged branch can replace it with files of
+its own, and the hook and the allowed driver must not run what a branch brought in.
+
 apply, per name:
   1. refuses unless <top>/.claude/skills/<name> is this repo's link to the skill (link.sh link
      first): a registered hook whose file is missing makes Claude Code refuse every Bash call
@@ -19,8 +23,11 @@ apply, per name:
      ignore it, and refuses (writing nothing) if git still would not ignore it
   3. unions permissions and autoMode lines, and joins each hook to the event's matcher beside
      the hooks already there; a hook of this skill whose path moved is updated, never doubled
+  4. records the rules and lines it added (not those already there) in the worktree's git dir,
+     <git-dir>/project-settings/<name>.json; remove takes back only those, and the skill's hooks by their path
 
-Lists are unioned, never replaced, and a rerun changes nothing. A settings file that is not a
+Lists are unioned, never replaced, and a rerun changes nothing. A rule the owner had before
+apply stays after remove. A settings file that is not a
 JSON object of the expected shape is left byte-identical and the run fails.
 
 This is separate from link.sh on purpose: a hook can refuse commands, so it never arrives as
@@ -67,13 +74,13 @@ def skills() -> dict[str, Path]:
 def fragment(name: str, top: Path) -> dict:
     """The skill's fragment with its placeholders expanded for this project.
 
-    {{SKILL_DIR}} is the skill's link in the project; {{SKILL_FILE_SH:rel}} is the file rel under
-    that link, shell-quoted, for a hook command.
+    {{SKILL_DIR}} is the skill in this checkout of skills-rnd; {{SKILL_FILE_SH:rel}} is the file rel
+    under it, shell-quoted, for a hook command. Never the project's link (see the module docstring).
     """
     path = skills()[name] / "project-settings.json"
     if not path.is_file():
         raise Refused(f"{name}: has no project-settings.json; nothing to apply")
-    link = str(top / ".claude" / "skills" / name)
+    link = str(skills()[name].resolve())
     raw = path.read_text(encoding="utf-8")
     raw = re.sub(r"\{\{SKILL_FILE_SH:([^}]+)\}\}",
                  lambda m: json.dumps(shlex.quote(f"{link}/{m.group(1)}"))[1:-1], raw)
@@ -84,9 +91,27 @@ def fragment(name: str, top: Path) -> dict:
 
 
 def hook_identity(name: str, command: str) -> str:
-    """What marks a hook as this skill's wherever the project lives: /.claude/skills/<name>/<file>."""
-    m = re.search(rf"/\.claude/skills/{re.escape(name)}/[^'\s\"]+", command)
+    """What marks a hook as this skill's wherever it was registered from: /skills/<name>/<file>.
+
+    Matches the skills-rnd path and a link path (/.claude/skills/<name>/...) alike.
+    """
+    m = re.search(rf"/skills/{re.escape(name)}/[^'\s\"]+", command)
     return m.group(0) if m else command
+
+
+def ledger_path(top: Path, name: str) -> Path:
+    """Where apply records what it added: the worktree's own git dir, never committed or shared."""
+    p = Path(git(top, "rev-parse", "--git-path", f"project-settings/{name}.json").stdout.strip())
+    return p if p.is_absolute() else top / p
+
+
+def read_ledger(top: Path, name: str) -> dict:
+    p = ledger_path(top, name)
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
 
 
 def shaped(settings: object, frag: dict) -> dict:
@@ -107,16 +132,20 @@ def shaped(settings: object, frag: dict) -> dict:
     return settings
 
 
-def apply(settings: dict, name: str, frag: dict, top: Path, said: list[str]) -> None:
+def apply(settings: dict, name: str, frag: dict, ledger: dict, said: list[str]) -> None:
     for section, body in frag.items():
         dst = settings.setdefault(section, {})
         for key, items in body.items():
             have = dst.setdefault(key, [])
             if section != "hooks":
+                mine = ledger.setdefault(section, {}).setdefault(key, [])
                 for item in items:
                     if item not in have:
                         have.append(item)
+                        mine.append(item)
                         said.append(f"{name}: added {section}.{key} {item[:80]}")
+                    elif item not in mine:
+                        said.append(f"{name}: {section}.{key} {item[:80]} was already there; remove will keep it")
                 continue
             for want in items:
                 same = [m for m in have if m.get("matcher") == want.get("matcher")]
@@ -140,13 +169,17 @@ def apply(settings: dict, name: str, frag: dict, top: Path, said: list[str]) -> 
                         said.append(f"{name}: added a {want.get('matcher')} matcher carrying the {key} hook")
 
 
-def remove(settings: dict, name: str, frag: dict, top: Path, said: list[str]) -> None:
+def remove(settings: dict, name: str, frag: dict, ledger: dict, said: list[str]) -> None:
     for section, body in frag.items():
         dst = settings.get(section, {})
         for key, items in body.items():
             have = dst.get(key, [])
             if section != "hooks":
+                added = ledger.get(section, {}).get(key, [])
                 for item in items:
+                    if item in have and item not in added:
+                        said.append(f"{name}: kept {section}.{key} {item[:80]} (there before apply)")
+                        continue
                     while item in have:
                         have.remove(item)
                         said.append(f"{name}: removed {section}.{key} {item[:80]}")
@@ -261,9 +294,10 @@ def main(argv: list[str]) -> int:
         except ValueError:
             raise Refused(f"{SETTINGS}: not valid JSON; leaving the file untouched") from None
         said: list[str] = []
+        ledgers = {n: read_ledger(top, n) for n in names}
         for n, f in frags.items():
             shaped(settings, f)
-            (apply if cmd == "apply" else remove)(settings, n, f, top, said)
+            (apply if cmd == "apply" else remove)(settings, n, f, ledgers[n], said)
         after = json.dumps(settings, indent=2, ensure_ascii=False) + "\n"
         if not raw.strip() and settings == {}:
             after = raw
@@ -275,12 +309,17 @@ def main(argv: list[str]) -> int:
                 fromfile=str(target), tofile=f"{target} (after {cmd})"))
             print("dry run: nothing written")
             return 0
-        if after == raw:
-            return 0
-        if cmd == "apply":
-            ensure_ignored(top)
-        write(target, after)
-        print(f"wrote {target}")
+        if after != raw:
+            if cmd == "apply":
+                ensure_ignored(top)
+            write(target, after)
+            print(f"wrote {target}")
+        for n in names:
+            p = ledger_path(top, n)
+            if cmd == "remove":
+                p.unlink(missing_ok=True)
+            elif ledgers[n] != read_ledger(top, n):
+                write(p, json.dumps(ledgers[n], indent=2, ensure_ascii=False) + "\n")
         return 0
     except Refused as e:
         return refuse(str(e))

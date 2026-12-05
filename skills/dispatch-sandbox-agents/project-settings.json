@@ -1,11 +1,14 @@
 {
-  "_comment": "Merged into a project's .claude/settings.local.json by skills-rnd's scripts/project-settings.py apply dispatch-sandbox-agents, and taken back by remove. {{SKILL_FILE_SH:<file>}} becomes the shell-quoted absolute path of <file> under this skill's link in the project (<top>/.claude/skills/dispatch-sandbox-agents/<file>), so the hook runs this repository's copy through the link. The gate refuses commands, which is why it is a separate step from link.sh link.",
+  "_comment": "Merged into a project's .claude/settings.local.json by skills-rnd's scripts/project-settings.py apply dispatch-sandbox-agents, and taken back by remove. {{SKILL_FILE_SH:<file>}} becomes the shell-quoted absolute path of <file> in the skills-rnd checkout the project's link points at, never the link itself: the link sits in the project's tree, where a merged branch could replace the gate with its own files. The gate refuses commands, which is why it is a separate step from link.sh link.",
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "Bash",
         "hooks": [
-          {"type": "command", "command": "python3 {{SKILL_FILE_SH:hooks/sandbox_ce_gate.py}}"}
+          {
+            "type": "command",
+            "command": "python3 {{SKILL_FILE_SH:hooks/sandbox_ce_gate.py}}"
+          }
         ]
       }
     ]

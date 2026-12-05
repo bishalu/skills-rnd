@@ -43,10 +43,10 @@ Done when the notes hold nothing a learning, a pack rule or the spec already say
 
 ### 2. Launch
 
-From the project root, with `<root>` written out as the project's absolute path (the permission rule from [`SETUP.md`](SETUP.md) section 7 matches the literal command, and the skill is linked into the project, not installed globally):
+From the project root, with `<skill>` written out as the absolute path the permission rule from [`SETUP.md`](SETUP.md) section 7 names: this skill in the skills-rnd checkout the project's link points at (`readlink -f .claude/skills/milestone-supervisor`; the rule and the auto-mode line both carry it). The rule matches the literal command, and it names the checkout rather than the link because a merged branch can replace a link in the project's tree:
 
 ```
-<root>/.claude/skills/milestone-supervisor/run-milestones.sh N [--sandbox ID]
+<skill>/run-milestones.sh N [--sandbox ID]
 ```
 
 A launch writes `.milestones/acceptance/N.json` from the milestone's `Exit:` paragraph when it is absent, and refuses (exit 2, nothing launched) when the record and that paragraph disagree or when no criteria extract: the record is the single copy of the exit criteria. The brief carries them as `N.c<i>: <text>` lines with the rule to cite the ids in the plan and report rather than restate them, so the report's measurements line up with the acceptance record without a second copy to drift.
@@ -153,8 +153,8 @@ Done when no report in the repo describes a state that is no longer true, and ev
 Nothing merges itself; the sandbox cannot push. From the project root, on the integration branch:
 
 ```
-<root>/.claude/skills/milestone-supervisor/run-milestones.sh integrate <sandbox-id> [N]
-<root>/.claude/skills/milestone-supervisor/run-milestones.sh integrate <sandbox-id> [N] --evidence logs/milestones/evidence/<bundle>
+<skill>/run-milestones.sh integrate <sandbox-id> [N]
+<skill>/run-milestones.sh integrate <sandbox-id> [N] --evidence logs/milestones/evidence/<bundle>
 ```
 
 The two forms run the same checks and the same delivery guard; `--evidence` only replaces the gate run with a sealed bundle of the existing merge. In order, `integrate`:

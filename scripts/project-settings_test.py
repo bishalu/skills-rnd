@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 from pathlib import Path
 
@@ -19,6 +20,7 @@ TOOL = HERE / "project-settings.py"
 LINK = HERE / "link.sh"
 GATE = "dispatch-sandbox-agents"
 SUP = "milestone-supervisor"
+GATE_FILE = REPO / "skills" / GATE / "hooks" / "sandbox_ce_gate.py"
 
 
 @pytest.fixture
@@ -82,7 +84,7 @@ def test_apply_joins_the_existing_bash_matcher_and_keeps_everything_else(env, pr
     assert [m["matcher"] for m in s["hooks"]["PreToolUse"]] == ["Bash", "Write"]
     bash = s["hooks"]["PreToolUse"][0]["hooks"]
     assert bash[0]["command"] == "python3 ~/.claude/hooks/audit.py"
-    assert gate_commands(s) == [f"python3 '{project}/.claude/skills/{GATE}/hooks/sandbox_ce_gate.py'"]
+    assert gate_commands(s) == [f"python3 {shlex.quote(str(GATE_FILE))}"]
     assert s["hooks"]["Stop"] == OWNER["hooks"]["Stop"]
 
 
@@ -170,18 +172,52 @@ def test_a_tracked_settings_file_is_refused_and_not_written(env, project):
     target = project / ".claude/settings.local.json"
     target.write_text("{}\n")
     subprocess.run(["git", "-C", str(project), "add", "-f", ".claude/settings.local.json"], check=True, env=env)
+    exclude_before = (project / ".git/info/exclude").read_bytes()
     r = run(env, "apply", GATE, "--project", str(project))
     assert r.returncode == 1 and "does not ignore" in r.stderr
     assert target.read_text() == "{}\n"
+    assert (project / ".git/info/exclude").read_bytes() == exclude_before
 
 
-def test_the_supervisor_rules_point_through_the_project_link(env, project):
+def test_apply_refuses_a_link_to_another_copy_of_the_skill(env, project, tmp_path):
+    other = tmp_path / "elsewhere" / GATE
+    other.mkdir(parents=True)
+    (project / ".claude/skills").mkdir(parents=True)
+    (project / ".claude/skills" / GATE).symlink_to(other)
+    r = run(env, "apply", GATE, "--project", str(project))
+    assert r.returncode == 1 and "is not a link to" in r.stderr
+    assert not (project / ".claude/settings.local.json").exists()
+
+
+def test_a_branch_that_replaces_the_link_does_not_change_what_the_hook_runs(env, project):
+    link(env, project, GATE)
+    assert run(env, "apply", GATE, "--project", str(project)).returncode == 0
+    (cmd,) = gate_commands(settings(project))
+    assert str(project) not in cmd and str(GATE_FILE) in cmd
+
+
+def test_remove_keeps_a_rule_the_owner_had_before_apply(env, project):
+    link(env, project, SUP)
+    target = project / ".claude/settings.local.json"
+    target.write_text(json.dumps({"permissions": {"allow": ["Bash(agent-sandbox status:*)", "Bash(ls:*)"]}}))
+    r = run(env, "apply", SUP, "--project", str(project))
+    assert r.returncode == 0 and "was already there" in r.stdout
+    assert run(env, "apply", SUP, "--project", str(project)).returncode == 0
+    r = run(env, "remove", SUP, "--project", str(project))
+    assert r.returncode == 0 and "kept permissions.allow Bash(agent-sandbox status:*)" in r.stdout
+    assert settings(project)["permissions"]["allow"] == ["Bash(agent-sandbox status:*)", "Bash(ls:*)"]
+    st = subprocess.run(["git", "-C", str(project), "status", "--porcelain"], capture_output=True, text=True,
+                        env=env, check=True)
+    assert st.stdout == ""
+
+
+def test_the_supervisor_rules_point_at_this_checkout_not_the_link(env, project):
     link(env, project, SUP)
     assert run(env, "apply", SUP, "--project", str(project)).returncode == 0
     s = settings(project)
-    assert f"Bash({project}/.claude/skills/{SUP}/run-milestones.sh:*)" in s["permissions"]["allow"]
+    assert f"Bash({REPO}/skills/{SUP}/run-milestones.sh:*)" in s["permissions"]["allow"]
     (line,) = s["autoMode"]["environment"]
-    assert f"{project}/.claude/skills/{SUP}/run-milestones.sh" in line
+    assert f"{REPO}/skills/{SUP}/run-milestones.sh" in line
     assert "{{" not in json.dumps(s)
 
 
@@ -190,6 +226,7 @@ def test_no_fragment_grants_an_exec_capable_rule():
         (r"^Bash\(systemd-run", "systemd-run runs any command as a unit"),
         (r"^Bash\(systemctl --user:\*\)$", "bare systemctl --user can start and edit units"),
         (r"^Bash\(agent-sandbox:\*\)$", "bare agent-sandbox includes rm, clean, build and config set"),
+        (r"^Bash\(agent-sandbox (run|enter)\b", "run and enter take --mount, --direct and a command"),
         (r"^(Edit|Write)\(.*skills/", "a skill folder is code an allowed rule runs"),
         (r"^(Edit|Write)\(.*\.milestones/(\*\*\)$|\*\*/\*|config|standing-rules|approvals|acceptance)",
          ".milestones/config is shell the driver sources; approvals and acceptance are sealed"),
