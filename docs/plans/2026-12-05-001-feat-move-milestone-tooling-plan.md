@@ -72,8 +72,9 @@ registering them, and its docs, router and eval stop naming them as installed.
   the link: a merged branch can replace a link in the project's tree, and the gate must not run its files). `apply <name>...` unions
   them into `<top>/.claude/settings.local.json` (excluded through `info/exclude` like a link, confirmed with
   `git check-ignore`), `--dry-run` prints a unified diff and writes nothing, `remove <name>...` drops only the entries apply
-  added (recorded per worktree in the git dir), so the owner's own identical rules stay. No fragment grants
-  `agent-sandbox run`/`enter` (they take `--mount`, `--direct` and a command); the driver launches runs itself. It refuses when the skill is not linked (a registered hook whose file is missing blocks every
+  added (recorded per worktree in the git dir), so the owner's own identical rules stay. Only the milestone-supervisor
+  fragment grants `agent-sandbox run`/`enter` (they take `--mount`, `--direct` and a command): the owner's decision
+  ("opt-in projects only"), so a linked project keeps the no-prompt launch flow and nothing global grants them. It refuses when the skill is not linked (a registered hook whose file is missing blocks every
   Bash call). `link.sh unlink` refuses while `settings.local.json` still names the skill's folder.
 - **KTD4 The stack retires what it wrote, before the gate's script can go.** `scripts/retire-settings.py` removes the
   `PreToolUse` command `--hooks` wrote for `sandbox_ce_gate.py`, every permission rule and environment line any

@@ -244,17 +244,45 @@ def test_no_fragment_grants_an_exec_capable_rule():
         (r"^Bash\(systemd-run", "systemd-run runs any command as a unit"),
         (r"^Bash\(systemctl --user:\*\)$", "bare systemctl --user can start and edit units"),
         (r"^Bash\(agent-sandbox:\*\)$", "bare agent-sandbox includes rm, clean, build and config set"),
-        (r"^Bash\(agent-sandbox (run|enter)\b", "run and enter take --mount, --direct and a command"),
         (r"^(Edit|Write)\(.*skills/", "a skill folder is code an allowed rule runs"),
         (r"^(Edit|Write)\(.*\.milestones/(\*\*\)$|\*\*/\*|config|standing-rules|approvals|acceptance)",
          ".milestones/config is shell the driver sources; approvals and acceptance are sealed"),
         (r"^Write\(", "Claude Code matches file writes against Edit rules only"),
     ]
+    # run and enter take --mount, --direct and a command. The owner allowed them in the milestone fragment only
+    # ("opt-in projects only"), so a linked project keeps the no-prompt launch flow; no other fragment gets them.
+    launch = (r"^Bash\(agent-sandbox (run|enter)\b", "run and enter take --mount, --direct and a command")
     hits = []
     for frag in sorted(REPO.glob("skills/*/project-settings.json")):
+        checks = bad if frag.parent.name == SUP else [*bad, launch]
         for rule in json.loads(frag.read_text()).get("permissions", {}).get("allow", []):
-            hits += [f"{frag.parent.name}: {rule}: {why}" for pat, why in bad if re.search(pat, rule)]
+            hits += [f"{frag.parent.name}: {rule}: {why}" for pat, why in checks if re.search(pat, rule)]
     assert hits == []
+
+
+OPT_IN_RULES = ["Bash(agent-sandbox run:*)", "Bash(agent-sandbox enter:*)", "Edit(**/.milestones/mutations/**)"]
+
+
+def test_the_launch_and_mutation_rules_reach_a_linked_project_and_nothing_global(env, project, tmp_path):
+    home = Path(env["HOME"])
+    before = sorted(p.relative_to(home) for p in home.rglob("*"))
+    other = tmp_path / "not opted in"
+    other.mkdir()
+    subprocess.run(["git", "init", "-q", str(other)], check=True, env=env)
+    link(env, project, SUP)
+    r = run(env, "apply", SUP, "--project", str(project))
+    assert r.returncode == 0, r.stderr
+    allow = settings(project)["permissions"]["allow"]
+    assert [rule for rule in OPT_IN_RULES if rule not in allow] == []
+    (line,) = settings(project)["autoMode"]["environment"]
+    assert "memlog, run and enter commands" in line
+    # Nothing outside the opted-in project: no user settings, no other project's settings.
+    assert sorted(p.relative_to(home) for p in home.rglob("*")) == before
+    assert not (other / ".claude").exists()
+    r = run(env, "apply", SUP, "--project", str(other))
+    assert r.returncode == 1 and not (other / ".claude/settings.local.json").exists()
+    assert run(env, "remove", SUP, "--project", str(project)).returncode == 0
+    assert [rule for rule in OPT_IN_RULES if rule in settings(project).get("permissions", {}).get("allow", [])] == []
 
 
 def test_unlink_refuses_while_the_settings_still_name_the_skill(env, project):

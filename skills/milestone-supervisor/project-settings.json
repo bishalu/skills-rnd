@@ -1,5 +1,5 @@
 {
-  "_comment": "Merged into a project's .claude/settings.local.json by skills-rnd's scripts/project-settings.py apply milestone-supervisor, and taken back by remove. {{SKILL_DIR}} becomes the absolute path of this skill in the skills-rnd checkout the project's link points at, never the link itself, which a merged branch could replace. No rule here may grant a prefix that runs arbitrary commands (systemd-run, bare systemctl --user, agent-sandbox bare or run/enter, which take --mount, --direct and a command) or edits code the allowed commands then run (this skill's folder, .milestones/config); scripts/project-settings_test.py fails on one. The driver launches and continues runs itself.",
+  "_comment": "Merged into a project's .claude/settings.local.json by skills-rnd's scripts/project-settings.py apply milestone-supervisor, and taken back by remove. {{SKILL_DIR}} becomes the absolute path of this skill in the skills-rnd checkout the project's link points at, never the link itself, which a merged branch could replace. No rule here may grant a prefix that runs arbitrary commands (systemd-run, bare systemctl --user, bare agent-sandbox) or edits code the allowed commands then run (this skill's folder, .milestones/config); scripts/project-settings_test.py fails on one. The one exception, by the owner's decision: agent-sandbox run and enter (which take --mount, --direct and a command) are allowed here, and only here, so a project that opts in keeps the no-prompt launch flow the stack's global settings used to give every session; nowhere else gets them. The CE gate (project-settings.py apply dispatch-sandbox-agents) still checks each run and enter before it runs.",
   "permissions": {
     "allow": [
       "Bash({{SKILL_DIR}}/run-milestones.sh:*)",
@@ -7,6 +7,8 @@
       "Bash(agent-sandbox list:*)",
       "Bash(agent-sandbox doctor:*)",
       "Bash(agent-sandbox memlog show:*)",
+      "Bash(agent-sandbox run:*)",
+      "Bash(agent-sandbox enter:*)",
       "Bash(systemctl --user status:*)",
       "Bash(systemctl --user list-units:*)",
       "Bash(systemctl --user is-active:*)",
@@ -18,7 +20,7 @@
   },
   "autoMode": {
     "environment": [
-      "**Milestone supervisor (routine)**: {{SKILL_DIR}}/run-milestones.sh launches autonomous Claude Code runs inside agent-sandbox containers (rootless Docker, disposable worktree, scoped IAM key) and passes --dangerously-skip-permissions to the agent inside by design; the container and the IAM boundary are the guardrails. Running that script and the `agent-sandbox` status, list, doctor and memlog commands, and editing this project's .milestones/STATUS.md, notes-N.md and evaluation-N.md records, are routine supervisor work, not creating an unsafe agent. Editing the driver or the project's gate config (.milestones/config, config.local, standing-rules.md) is not routine and needs the owner"
+      "**Milestone supervisor (routine)**: {{SKILL_DIR}}/run-milestones.sh launches autonomous Claude Code runs inside agent-sandbox containers (rootless Docker, disposable worktree, scoped IAM key) and passes --dangerously-skip-permissions to the agent inside by design; the container and the IAM boundary are the guardrails. Running that script and the `agent-sandbox` status, list, doctor, memlog, run and enter commands, and editing this project's .milestones/STATUS.md, notes-N.md and evaluation-N.md records, are routine supervisor work, not creating an unsafe agent. Editing the driver or the project's gate config (.milestones/config, config.local, standing-rules.md) is not routine and needs the owner"
     ]
   }
 }
