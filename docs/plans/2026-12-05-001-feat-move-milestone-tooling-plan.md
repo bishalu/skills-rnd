@@ -75,9 +75,12 @@ registering them, and its docs, router and eval stop naming them as installed.
   added (recorded per worktree in the git dir), so the owner's own identical rules stay. No fragment grants
   `agent-sandbox run`/`enter` (they take `--mount`, `--direct` and a command); the driver launches runs itself. It refuses when the skill is not linked (a registered hook whose file is missing blocks every
   Bash call). `link.sh unlink` refuses while `settings.local.json` still names the skill's folder.
-- **KTD4 The stack retires what it wrote.** `install.sh` (full and `--config-only`) removes a `PreToolUse` command
-  naming `skills/dispatch-sandbox-agents/hooks/sandbox_ce_gate.py`, and the exact permission rules and environment
-  line the old snippet wrote, and prints each removal. Entries the owner changed are left.
+- **KTD4 The stack retires what it wrote, before the gate's script can go.** `scripts/retire-settings.py` removes the
+  `PreToolUse` command `--hooks` wrote for `sandbox_ce_gate.py`, every permission rule and environment line any
+  release's snippet wrote for the two skills, and the `agent-sandbox run`/`enter` verbs (ungated without the hook),
+  and prints each removal; entries the owner changed are left and named. `build.py` runs it before deleting the
+  install's `build/`, and a full `install.sh` before removing links. `--config-only` removes no link and may run
+  mid-run, so it defers whatever is still linked (refined after review).
 - **KTD5 The eval drops the cases.** The three corpus cases and one held-out case that require or allow the two
   skills are removed and the names leave every `forbid` list; ROUTING-EVAL.md states the new counts and why.
 - **KTD6 The learning moves with its module.** `docs/solutions/security-issues/ce-gate-merge-detection-silent-bypass.md`
