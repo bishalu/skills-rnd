@@ -1,0 +1,29 @@
+extend = ".lint-config/python/ruff-base.toml"
+target-version = "py39"
+extend-exclude = [".lint-config"]
+force-exclude = true
+
+# Baseline: the codes each file had when lintel was adopted. Entries only shrink, and a new file gets
+# no entry. Changing this file needs the owner (LINTEL_OWNER=1). AGENTS.md#baselines
+[lint.extend-per-file-ignores]
+"scripts/project-settings.py" = ["C901", "T201"]
+"skills/dispatch-sandbox-agents/hooks/ce_lifecycle_guard.py" = ["BLE001", "S110", "T201", "TID251"]
+"skills/dispatch-sandbox-agents/hooks/sandbox_ce_gate.py" = ["BLE001", "E401", "E741", "I001", "S110", "T201", "TID251"]
+"skills/dispatch-sandbox-agents/scripts/frontier.py" = ["E401", "I001", "T201"]
+"skills/milestone-supervisor/grade.py" = ["BLE001", "C901", "E741", "ERA001", "PLR0915", "T201", "TID251", "UP031", "UP037"]
+"skills/milestone-supervisor/grade_test.py" = ["E741", "TID251", "UP031"]
+"skills/milestone-supervisor/report_test.py" = ["T201", "TID251", "UP031"]
+"skills/milestone-supervisor/views.py" = ["BLE001", "RUF100", "S112", "T201", "UP031"]
+"skills/milestone-supervisor/views_test.py" = ["T201", "TID251", "UP031"]
+"skills/shinka/hooks/guard.py" = ["BLE001", "T201"]
+"skills/shinka/scripts/claude_headless.py" = ["RUF100", "T201", "TID251"]
+"skills/shinka/scripts/repin.py" = ["RUF100", "T201", "TID251"]
+"skills/shinka/scripts/rule_sha.py" = ["RUF100", "T201", "TID251"]
+"skills/shinka/scripts/shinka_project.py" = ["I001"]
+"skills/shinka/scripts/sweep.py" = ["RUF100", "T201", "TID251"]
+"skills/shinka/tests/test_docs.py" = ["RUF100", "TID251"]
+"skills/shinka/tests/test_guard.py" = ["RUF100", "TID251"]
+"skills/shinka/tests/test_headless.py" = ["RUF100", "TID251"]
+"skills/shinka/tests/test_next_wave.py" = ["RUF100", "TID251"]
+"skills/shinka/tests/test_project.py" = ["RUF100", "TID251"]
+"skills/shinka/tests/test_rule_sha.py" = ["RUF100", "TID251"]

@@ -1,0 +1,79 @@
+{
+ "scripts/link.sh": {
+  "SC2088": 1
+ },
+ "scripts/project-settings.py": {
+  "validate-external-data": 4
+ },
+ "scripts/project-settings_test.py": {
+  "validate-external-data": 2
+ },
+ "skills/dispatch-sandbox-agents/hooks/ce_lifecycle_guard.py": {
+  "no-hardcoded-data-paths": 1,
+  "validate-external-data": 3
+ },
+ "skills/dispatch-sandbox-agents/hooks/ce_lifecycle_guard_test.py": {
+  "validate-external-data": 1
+ },
+ "skills/dispatch-sandbox-agents/hooks/sandbox_ce_gate.py": {
+  "validate-external-data": 5
+ },
+ "skills/dispatch-sandbox-agents/hooks/sandbox_ce_gate_test.py": {
+  "validate-external-data": 2
+ },
+ "skills/dispatch-sandbox-agents/scripts/frontier_test.py": {
+  "validate-external-data": 1
+ },
+ "skills/milestone-supervisor/grade.py": {
+  "validate-external-data": 19
+ },
+ "skills/milestone-supervisor/grade_test.py": {
+  "validate-external-data": 6
+ },
+ "skills/milestone-supervisor/report_test.py": {
+  "validate-external-data": 2
+ },
+ "skills/milestone-supervisor/run-milestones.sh": {
+  "SC1010": 3,
+  "SC2034": 5
+ },
+ "skills/milestone-supervisor/run-milestones.test.sh": {
+  "SC2115": 1
+ },
+ "skills/milestone-supervisor/views.py": {
+  "validate-external-data": 3
+ },
+ "skills/milestone-supervisor/views_test.py": {
+  "validate-external-data": 4
+ },
+ "skills/shinka/hooks/guard.py": {
+  "validate-external-data": 2
+ },
+ "skills/shinka/scripts/claude_headless.py": {
+  "validate-external-data": 1
+ },
+ "skills/shinka/scripts/repin.py": {
+  "validate-external-data": 1
+ },
+ "skills/shinka/scripts/rule_sha.py": {
+  "validate-external-data": 1
+ },
+ "skills/shinka/tests/helpers.py": {
+  "validate-external-data": 1
+ },
+ "skills/shinka/tests/test_docs.py": {
+  "validate-external-data": 1
+ },
+ "skills/shinka/tests/test_guard.py": {
+  "validate-external-data": 2
+ },
+ "skills/shinka/tests/test_headless.py": {
+  "validate-external-data": 2
+ },
+ "skills/shinka/tests/test_next_wave.py": {
+  "validate-external-data": 3
+ },
+ "skills/shinka/tests/test_rule_sha.py": {
+  "validate-external-data": 1
+ }
+}
