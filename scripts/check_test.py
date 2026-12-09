@@ -537,3 +537,47 @@ def test_merging_main_where_one_side_renamed_a_gate_file_the_other_edited_needs_
     assert (repo / new).read_text().startswith("VALUE_ZERO = 0\n") and not (repo / old).exists()
     done = git(repo, "commit", "-q", "--no-edit")
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize(("name", "text", "message"), [
+    ("scripts/ruff_probe.py", 'print("x")\n', "Ruff found the problems above"),
+    ("scripts/shell_probe.sh", "#!/usr/bin/env bash\nunused=1\n", "above the baseline"),
+    ("docs/probe.md", "See [the missing page](missing-page.md).\n", "Fix the doc named above"),
+])
+def test_a_commit_with_a_new_finding_is_refused(repo: Path, name: str, text: str, message: str) -> None:
+    (repo / name).write_text(text)
+    git(repo, "add", name)
+    assert refused(git(repo, "commit", "-qm", "probe"), message)
+
+
+def test_a_broken_agent_guard_is_refused(repo: Path) -> None:
+    guard = repo / ".claude" / "hooks" / "guard_bash.py"
+    guard.write_text(guard.read_text().replace('"no-verify": "--no-verify skips', '"no-verify-off": "--no-verify skips'))
+    git(repo, "add", ".claude/hooks/guard_bash.py")
+    assert refused(git(repo, "commit", "-qm", "guard", owner=True), "agent guard's tests failed")
+
+
+def test_a_main_worktree_with_an_edited_lintel_is_refused(repo: Path, main_lintel: Path) -> None:
+    append(main_lintel / "python" / "baseline_guard.py", "\n# edited\n")
+    append(repo / "README.md", "\nMore words.\n")
+    assert refused(git(repo, "commit", "-qam", "doc"), "git submodule update --init .lint-config")
+
+
+def test_the_pre_push_hook_refuses_a_secret_in_a_pushed_commit(repo: Path, remote: Path) -> None:
+    publish(repo, remote, "HEAD")
+    append(repo / "README.md", f'\naws_key = "{FAKE_KEY}"\n')
+    git(repo, "add", "README.md")
+    assert refused(push(repo, forged_merge(repo, "HEAD")), "gitleaks found a secret in a pushed commit")
+
+
+def test_a_push_of_a_gated_branch_from_an_ungated_checkout_is_refused(
+        repo: Path, remote: Path, tmp_path: Path) -> None:
+    added = git(repo, "log", "--diff-filter=A", "--format=%H", "-1", "--", "scripts/check").stdout.strip()
+    wt = tmp_path / "wt"
+    git(repo, "worktree", "add", "-q", "--detach", str(wt), added + "^")
+    assert refused(git(wt, "push", "gate", "start:refs/heads/gated"), "Push it from a worktree on a branch")
+    append(wt / "README.md", "\nMore words.\n")
+    assert git(wt, "commit", "-qam", "doc").returncode == 0
+    done = git(wt, "push", "gate", "HEAD:refs/heads/ungated")
+    assert done.returncode == 0, done.stdout + done.stderr
+    git(repo, "worktree", "remove", "--force", str(wt))

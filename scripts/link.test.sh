@@ -157,6 +157,7 @@ check "no linked skill carries a .claude/ path, AGENTS.md or CLAUDE.md" \
   test -z "$(find -L "$L/.claude/skills" \( -path '*/.claude' -o -name AGENTS.md -o -name CLAUDE.md \) -print -quit)"
 check "the project's settings name none of this repo's own agent files" \
   bash -c "! grep -qE 'guard_bash|LINTEL_OWNER|AGENTS\.md|$REPO/\.claude/' '$L/.claude/settings.local.json'"
+check "the project's settings name this repo's skills" grep -qF "$REPO/skills/" "$L/.claude/settings.local.json"
 check "the project's settings name only skills/ paths in this repo" \
   bash -c "! grep -oE '$REPO/[^\" ]*' '$L/.claude/settings.local.json' | grep -qv '^$REPO/skills/'"
 check "the project shows nothing new to git" test -z "$(git -C "$L" status --porcelain)"

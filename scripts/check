@@ -45,6 +45,39 @@ gitleaks_bin() {
   fi
 }
 
+# The installed hooks. Every worktree shares them, so each first asks whether this checkout's HEAD has the gate.
+pre_commit_hook() {
+  cat <<'HOOK'
+#!/usr/bin/env bash
+# Installed by ./scripts/check --install. A branch whose HEAD has no scripts/check is not gated.
+root="$(git rev-parse --show-toplevel)"
+git cat-file -e HEAD:scripts/check 2>/dev/null || exit 0
+[ -x "$root/scripts/check" ] || { echo "scripts/check is missing or not executable, so this pre-commit is not checked. Restore it: git checkout HEAD -- scripts/check. See AGENTS.md#hooks"; exit 1; }
+exec "$root/scripts/check"
+HOOK
+}
+
+# A push from a checkout whose HEAD has no scripts/check is not gated, unless it carries a commit that has one: that
+# commit is gated, and nothing in this checkout can check it.
+pre_push_hook() {
+  cat <<'HOOK'
+#!/usr/bin/env bash
+# Installed by ./scripts/check --install. A branch whose HEAD has no scripts/check is not gated.
+root="$(git rev-parse --show-toplevel)"
+refs="$(cat)"
+if ! git cat-file -e HEAD:scripts/check 2>/dev/null; then
+  while read -r local_ref local_sha _; do
+    [ -n "$local_sha" ] && git cat-file -e "$local_sha:scripts/check" 2>/dev/null || continue
+    echo "$local_ref has scripts/check, so its push is gated, but this checkout's HEAD has none to run. Push it from a worktree on a branch that has scripts/check. See AGENTS.md#hooks"
+    exit 1
+  done <<< "$refs"
+  exit 0
+fi
+[ -x "$root/scripts/check" ] || { echo "scripts/check is missing or not executable, so this pre-push is not checked. Restore it: git checkout HEAD -- scripts/check. See AGENTS.md#hooks"; exit 1; }
+exec "$root/scripts/check" --pre-push <<< "$refs"
+HOOK
+}
+
 install() {
   hooks_path_unset
   for hook in pre-commit pre-push; do
@@ -52,8 +85,7 @@ install() {
     if [ -e "$path" ] && ! grep -qs "scripts/check" "$path"; then
       fail "$path exists and is not this gate's hook. Move it aside, then rerun ./scripts/check --install" hooks
     fi
-    arg=""; [ "$hook" = pre-push ] && arg=" --pre-push"
-    printf '#!/usr/bin/env bash\n# Installed by ./scripts/check --install. A branch whose HEAD has no scripts/check is not gated.\nroot="$(git rev-parse --show-toplevel)"\ngit cat-file -e HEAD:scripts/check 2>/dev/null || exit 0\n[ -x "$root/scripts/check" ] || { echo "scripts/check is missing or not executable, so this %s is not checked. Restore it: git checkout HEAD -- scripts/check. See AGENTS.md#hooks"; exit 1; }\nexec "$root/scripts/check"%s\n' "$hook" "$arg" > "$path"
+    "${hook//-/_}_hook" > "$path"
     chmod +x "$path"
     echo "installed $path"
   done
@@ -68,7 +100,7 @@ install() {
     esac
     dir="$TOOLS/gitleaks-$GITLEAKS_VERSION"; mkdir -p "$dir"
     curl -fsSL -o "$dir/$asset" "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/$asset"
-    echo "$GITLEAKS_SHA256  $dir/$asset" | sha256sum -c --quiet - || { rm -f "$dir/$asset"; fail "gitleaks download failed its checksum" hooks; }
+    echo "$GITLEAKS_SHA256  $dir/$asset" | sha256sum -c --quiet - || { rm -f "$dir/$asset"; fail "The gitleaks download failed its checksum, so it was deleted. Rerun ./scripts/check --install, or install gitleaks $GITLEAKS_VERSION on PATH." hooks; }
     tar -xzf "$dir/$asset" -C "$dir" gitleaks && rm -f "$dir/$asset"
   fi
   "$(gitleaks_bin)" version
@@ -98,12 +130,14 @@ suite() {
 # a merge each parent's whose change it did not keep). Checking TIP against each judges a merge only on its own edits,
 # and every other commit on its own edits too (scripts/gate/judged.py).
 judged() { python3 -I "$ROOT/scripts/gate/judged.py" "$@"; }
-not_judged() { fail "Could not work out what this merge changes itself (the git error is above)." checks; }
+not_judged() { fail "Could not work out what this merge changes itself. Fix the git error above (often a missing parent commit: git fetch), then retry." checks; }
+
+remove_worktree() { git worktree remove --force "$WT" >/dev/null 2>&1 || true; rm -rf "$(dirname "$WT")"; }
 
 # A detached worktree of REF in $WT, with this checkout's lintel linked in.
 worktree() {
   WT="$(mktemp -d)/tree"
-  trap 'git worktree remove --force "$WT" >/dev/null 2>&1 || true; rm -rf "$(dirname "$WT")"' EXIT
+  trap remove_worktree EXIT
   git worktree add -q --detach "$WT" "$1"
   rmdir "$WT/.lint-config" 2>/dev/null || rm -rf "$WT/.lint-config"
   ln -s "$LINTEL" "$WT/.lint-config"
@@ -141,8 +175,8 @@ checks() {
     || fail "Fix the doc named above: point the link at a path or heading that exists, or move detail out of AGENTS.md." checks
 }
 
-# lintel: this checkout's .lint-config, or the main worktree's when this linked worktree has not initialised its own
-# and the main one holds the commit this worktree pins.
+# lintel: this checkout's .lint-config, a clean checkout of the commit it pins, or the main worktree's when this
+# linked worktree has not initialised its own and the main one holds the commit this worktree pins.
 # The main one counts only as its own clean checkout of that commit: a dirty copy, or a plain directory that git would
 # read as the main worktree itself, is not the pinned lintel.
 pinned_lintel() {
@@ -154,9 +188,12 @@ pinned_lintel() {
   status="$(env -u GIT_INDEX_FILE git -C "$dir" status --porcelain 2>/dev/null)" && [ -z "$status" ]
 }
 LINTEL="$ROOT/.lint-config"
-if [ ! -f "$LINTEL/python/baseline_guard.py" ]; then
+pin="$(git ls-files -s .lint-config | awk '{print $2}')"
+if [ -f "$LINTEL/python/baseline_guard.py" ]; then
+  [ "${1:-}" = "--install" ] || pinned_lintel "$LINTEL" "$pin" \
+    || fail "lintel in .lint-config has edits or is not at the commit this checkout pins, so its rules are not the pinned ones. Run: git submodule update --init .lint-config (to upgrade lintel, check out the new commit there and stage .lint-config)." hooks
+else
   main_lintel="$(dirname "$COMMON")/.lint-config"
-  pin="$(git ls-files -s .lint-config | awk '{print $2}')"
   if [ "${1:-}" = "--install" ]; then
     git submodule update --init .lint-config
   elif pinned_lintel "$main_lintel" "$pin"; then
@@ -262,7 +299,7 @@ while read -r _ local_sha _ remote_sha <&3; do
   suite "link.sh tests" bash scripts/link.test.sh
   suite "pytest over scripts/ and the milestone and dispatch skills" "${PYTEST[@]}" -q -p no:cacheprovider \
     scripts skills/dispatch-sandbox-agents skills/milestone-supervisor
-  git worktree remove --force "$WT"; trap - EXIT
+  remove_worktree; trap - EXIT
 done 3<<< "$refs"
 [ "$pushed" = 1 ] || echo "Nothing new to push."
 printf '\nAll checks passed.\n'

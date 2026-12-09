@@ -37,15 +37,17 @@ Findings that existed when lintel was adopted are recorded in config, never in t
 `./scripts/check --install` writes plain `pre-commit` and `pre-push` hooks into `.git/hooks` and fetches the pinned
 tools (Ruff, ast-grep, shellcheck, pytest and duckdb through `uvx`; gitleaks into git's common dir). They are not the
 pre-commit framework, which stashes unstaged changes while it runs. A branch whose HEAD has no `scripts/check` is
-not gated, in any worktree; on one that has it, a missing or non-executable `scripts/check` blocks the commit.
+not gated, in any worktree; on one that has it, a missing or non-executable `scripts/check` blocks the commit. A push
+from a checkout without it is refused when it carries a commit that has it: push that from a gated branch.
 There is no pre-merge-commit hook: a merge with conflicts is checked when you commit it, and a clean merge when you
 push it. A merge is judged only on what it changes itself (`scripts/gate/judged.py`): a file equal to what a parent
 brought in, or to git's own merge of both sides, was checked on that side, so merging `main` in needs no owner. A
 conflict resolution, or taking back a copy the other side never changed, is checked like any edit. The push tier
 also judges every other pushed commit against its own parent, so a later commit cannot put back what a clean merge
 of `main` replaced.
-Linked worktrees share these hooks; one whose `.lint-config` is not initialised uses the main worktree's when that is a
-clean checkout of the pinned commit, and otherwise is told to run `git submodule update --init .lint-config`.
+`.lint-config` must be a clean checkout of the pinned commit. Linked worktrees share these hooks; one whose
+`.lint-config` is not initialised uses the main worktree's when that is one, and otherwise is told to run
+`git submodule update --init .lint-config`.
 The gate stops accidental and drive-by changes, not deliberate local subversion: crafted refs, merge drivers or
 hand-written merge state can get past it, as can anyone who skips hooks, so those are not treated as gate bugs.
 
