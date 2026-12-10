@@ -70,9 +70,12 @@ worktree's link is ignored immediately.
 
 ```bash
 scripts/link.test.sh
-uv run --with pytest pytest -q scripts skills/dispatch-sandbox-agents skills/milestone-supervisor
+uv run --with pytest --with duckdb pytest -q scripts skills/dispatch-sandbox-agents skills/milestone-supervisor
 bash skills/milestone-supervisor/run-milestones.test.sh   # the driver, about 20 minutes; run it alone
 ```
+
+The first two also run in the pre-push hook. `./scripts/check --install` sets up the commit and push gate; see
+[AGENTS.md](AGENTS.md) for what it checks.
 
 Runs `link.sh` against throwaway repositories under `$TMPDIR` (default `/tmp`) with a fake `$HOME`: a plain repo, a
 `git worktree`, refusal outside a git tree, refusal over a real directory and over a foreign symlink, an un-ignorable
@@ -153,6 +156,8 @@ scripts/link.sh     link, unlink, list
 scripts/link.test.sh
 scripts/project-settings.py        a linked skill's hooks and rules, per project
 scripts/project-settings_test.py
+scripts/check                      the commit and push gate (AGENTS.md)
+scripts/gate/                      what the gate judges: baselines, merges
 ```
 
 ## License

@@ -132,6 +132,36 @@ run "$LINK" link training-iteration --project "$P"
 check "refuses when git would not ignore the link" test "$RC" -ne 0
 check "un-ignored link was removed" test ! -e "$P/.claude/skills/training-iteration" -a ! -L "$P/.claude/skills/training-iteration"
 
+# ---------- this repo's own agent files never reach a linked project ----------
+# The repo's .claude/ (the commit gate's settings and guard hook), AGENTS.md and CLAUDE.md are for work on this
+# repo. A project that links every skill and applies every skill's settings gets the skills and their own
+# hooks, and nothing else.
+L="$T/leak"
+git init -q -b main "$L"
+git -C "$L" commit -q --allow-empty -m init
+mapfile -t ALL < <(python3 -c 'import json, sys; print("\n".join(s["name"] for s in json.load(open(sys.argv[1]))["skills"]))' "$REPO/manifest.json")
+run "$LINK" link "${ALL[@]}" --project "$L"
+check "linking every skill exits 0" test "$RC" -eq 0
+run python3 "$REPO/scripts/project-settings.py" apply dispatch-sandbox-agents milestone-supervisor --project "$L"
+check "applying every skill's project settings exits 0" test "$RC" -eq 0
+check "the project's .claude holds only skills/ and settings.local.json" \
+  test "$(find "$L/.claude" -mindepth 1 -maxdepth 1 -printf '%f\n' | sort | paste -sd' ')" = "settings.local.json skills"
+links_ok=1
+for n in "${ALL[@]}"; do
+  [[ $(readlink "$L/.claude/skills/$n") == "$REPO/skills/$n" ]] || links_ok=0
+done
+check "each link is exactly the manifest skill's folder" test "$links_ok" -eq 1
+check "the project has exactly one link per manifest skill" \
+  test "$(find "$L/.claude/skills" -mindepth 1 -maxdepth 1 | wc -l)" -eq "${#ALL[@]}"
+check "no linked skill carries a .claude/ path, AGENTS.md or CLAUDE.md" \
+  test -z "$(find -L "$L/.claude/skills" \( -path '*/.claude' -o -name AGENTS.md -o -name CLAUDE.md \) -print -quit)"
+check "the project's settings name none of this repo's own agent files" \
+  bash -c "! grep -qE 'guard_bash|LINTEL_OWNER|AGENTS\.md|$REPO/\.claude/' '$L/.claude/settings.local.json'"
+check "the project's settings name this repo's skills" grep -qF "$REPO/skills/" "$L/.claude/settings.local.json"
+check "the project's settings name only skills/ paths in this repo" \
+  bash -c "! grep -oE '$REPO/[^\" ]*' '$L/.claude/settings.local.json' | grep -qv '^$REPO/skills/'"
+check "the project shows nothing new to git" test -z "$(git -C "$L" status --porcelain)"
+
 # ---------- help, usage, list ----------
 run "$LINK" --help
 check "--help exits 0" test "$RC" -eq 0
