@@ -581,3 +581,292 @@ def test_a_push_of_a_gated_branch_from_an_ungated_checkout_is_refused(
     done = git(wt, "push", "gate", "HEAD:refs/heads/ungated")
     assert done.returncode == 0, done.stdout + done.stderr
     git(repo, "worktree", "remove", "--force", str(wt))
+
+
+def edited(path: Path) -> str:
+    """path with a small edit that keeps it valid: its JSON fragment's comment, or a trailing comment."""
+    text = path.read_text()
+    if path.suffix == ".json":
+        return text.replace('"_comment": "', '"_comment": "Edited. ', 1)
+    return text + "\n# edited\n"
+
+
+LINKED = [  # what a project that links a skill, or applies its settings, runs
+    "skills/dispatch-sandbox-agents/hooks/sandbox_ce_gate.py",
+    "skills/dispatch-sandbox-agents/hooks/ce_lifecycle_guard.py",
+    "skills/shinka/hooks/guard.py",
+    "skills/dispatch-sandbox-agents/project-settings.json",
+    "skills/milestone-supervisor/project-settings.json",
+    "skills/milestone-supervisor/run-milestones.sh",
+]
+
+
+@pytest.mark.parametrize("path", LINKED)
+def test_a_change_to_what_linked_projects_run_needs_the_owner(repo: Path, path: str) -> None:
+    (repo / path).write_text(edited(repo / path))
+    git(repo, "add", path)
+    assert refused(git(repo, "commit", "-qm", "linked"), f"what a project that links a skill runs: {path}")
+    done = git(repo, "commit", "-qm", "linked", owner=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"LINTEL_OWNER=1 allowed: {path}" in done.stdout + done.stderr
+
+
+def test_a_new_hook_file_needs_the_owner(repo: Path) -> None:
+    path = "skills/shinka/hooks/extra.py"
+    (repo / path).write_text('"""A new hook."""\n')
+    git(repo, "add", path)
+    assert refused(git(repo, "commit", "-qm", "hook"), path)
+
+
+def test_a_skill_md_hooks_block_needs_the_owner_and_its_prose_does_not(repo: Path) -> None:
+    path = repo / "skills" / "shinka" / "SKILL.md"
+    text = path.read_text()
+    path.write_text(text.replace("hooks/guard.py", "hooks/other.py", 1))
+    git(repo, "add", "skills/shinka/SKILL.md")
+    assert refused(git(repo, "commit", "-qm", "hooks"), "skills/shinka/SKILL.md")
+    path.write_text(text + "\nMore words.\n")
+    git(repo, "add", "skills/shinka/SKILL.md")
+    done = git(repo, "commit", "-qm", "prose")
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("path", ["skills/milestone-supervisor/SETUP.md", "skills/shinka/run.md"])
+def test_an_ordinary_skill_edit_needs_no_owner(repo: Path, path: str) -> None:
+    append(repo / path, "\nMore words.\n")
+    done = git(repo, "commit", "-qam", "doc")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "LINTEL_OWNER=1 allowed" not in done.stdout + done.stderr
+
+
+def test_the_pre_push_hook_refuses_a_hook_change_without_the_owner(repo: Path, remote: Path) -> None:
+    publish(repo, remote, "HEAD")
+    path = "skills/shinka/hooks/guard.py"
+    commit_on(repo, "feature", head(repo), {path: edited(repo / path)}, owner=True)
+    assert refused(push(repo, "HEAD"), f"what a project that links a skill runs: {path}")
+
+
+def test_a_hook_file_whose_name_git_quotes_needs_the_owner(repo: Path) -> None:
+    path = "skills/shinka/hooks/guärd.py"
+    (repo / path).write_text('"""A hook git prints quoted."""\n')
+    git(repo, "add", path)
+    assert refused(git(repo, "commit", "-qm", "hook"), "what a project that links a skill runs: skills/shinka/hooks/gu")
+
+
+def test_a_file_a_skill_md_hooks_block_names_needs_the_owner(repo: Path) -> None:
+    skill = repo / "skills" / "shinka"
+    (skill / "check.py").write_text('"""Run by the hooks block."""\n')
+    (skill / "SKILL.md").write_text((skill / "SKILL.md").read_text().replace(
+        "hooks/guard.py", "check.py", 1))
+    git(repo, "add", "skills/shinka")
+    done = git(repo, "commit", "-qm", "hooks", owner=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    append(skill / "check.py", "# edited\n")
+    assert refused(git(repo, "commit", "-qam", "edit"), "skills/shinka/check.py")
+
+
+def manifest_with(repo: Path, change: str) -> None:
+    path = repo / "manifest.json"
+    text = path.read_text()
+    if change == "move":
+        text = text.replace('"path": "skills/shinka"', '"path": "scripts"', 1)
+    elif change == "source":
+        text = text.replace('"name": "sssf"', '"name": "sssf2"', 1)
+    elif change == "drop source":
+        text = text[:text.index('"sources": [')] + '"sources": []\n}\n'
+    elif change == "split":
+        text = text.replace('"summary": "', '"summary": "x\\nshinka\\tskill\\tscripts\\t', 1)
+    elif change == "new outside":
+        text = text.replace('"skills": [', '"skills": [\n    {"name": "fresh", "path": "scripts"},', 1)
+    elif change == "nested name":
+        text = text.replace('"skills": [', '"skills": [\n    {"name": "shinka/inner", "path": "skills/shinka/inner"},', 1)
+    else:
+        text = text.replace('"skills": [', '"skills": [\n    {"name": "fresh", "path": "skills/fresh"},', 1)
+    assert text != path.read_text(), change
+    path.write_text(text)
+
+
+@pytest.mark.parametrize("change", ["move", "source", "drop source", "split", "new outside", "nested name"])
+def test_a_manifest_change_to_where_a_skill_links_needs_the_owner(repo: Path, change: str) -> None:
+    manifest_with(repo, change)
+    assert refused(git(repo, "commit", "-qam", "manifest"), "manifest.json")
+    done = git(repo, "commit", "-qam", "manifest", owner=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    git(repo, "reset", "-q", "--hard", "HEAD~1")  # later tests start from the manifest this test found
+
+
+def test_a_new_skill_in_its_own_folder_needs_no_owner(repo: Path) -> None:
+    manifest_with(repo, "new")
+    (repo / "skills" / "fresh").mkdir()
+    (repo / "skills" / "fresh" / "SKILL.md").write_text("---\nname: fresh\ndescription: A fresh skill.\n---\n\n# Fresh\n")
+    git(repo, "add", "skills/fresh")
+    done = git(repo, "commit", "-qam", "manifest")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "LINTEL_OWNER=1 allowed" not in done.stdout + done.stderr
+
+
+SKILL_MD_CHANGES = {  # each changes what Claude Code does when a linked project loads the skill
+    "allowed-tools": ("skills/search-router/SKILL.md", lambda t: t.replace("---\n", "---\nallowed-tools: Bash\n", 1)),
+    "injected command": ("skills/search-router/SKILL.md", lambda t: t + "\nContext: !`git log -1`\n"),
+    "fenced injection": ("skills/search-router/SKILL.md", lambda t: t + "\n```!\ngit log -1\n```\n"),
+    "block description": ("skills/search-router/SKILL.md", lambda t: t.replace(
+        "description: Choose how", "description: |\n  Choose how", 1)),
+    "duplicate name": ("skills/search-router/SKILL.md", lambda t: t.replace(
+        "name: search-router\n", "name: search-router\nname: other\n", 1)),
+}
+
+
+@pytest.mark.parametrize("change", sorted(SKILL_MD_CHANGES))
+def test_a_skill_md_change_claude_code_acts_on_needs_the_owner(repo: Path, change: str) -> None:
+    path, edit = SKILL_MD_CHANGES[change]
+    (repo / path).write_text(edit((repo / path).read_text()))
+    assert refused(git(repo, "commit", "-qam", change), f"what a project that links a skill runs: {path}")
+
+
+def test_a_skill_md_description_needs_no_owner(repo: Path) -> None:
+    path = repo / "skills" / "search-router" / "SKILL.md"
+    path.write_text(path.read_text().replace("description: Choose how", "description: Decide how", 1))
+    done = git(repo, "commit", "-qam", "description")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "LINTEL_OWNER=1 allowed" not in done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("target", ["skills/search-router", "skills/search-router/SKILL.md"])
+def test_a_symlink_under_skills_needs_the_owner(repo: Path, target: str) -> None:
+    git(repo, "rm", "-rq", target)
+    shutil.rmtree(repo / target, ignore_errors=True)
+    (repo / target).symlink_to("shinka" if target == "skills/search-router" else "../shinka/SKILL.md")
+    git(repo, "add", target)
+    assert refused(git(repo, "commit", "-qm", "symlink"), f"what a project that links a skill runs: {target}")
+
+
+def test_an_unreadable_manifest_blocks_the_commit(repo: Path) -> None:
+    append(repo / "manifest.json", "{")
+    assert refused(git(repo, "commit", "-qam", "manifest"), "Could not work out what this change does")
+
+
+def test_a_hooks_change_after_a_column_0_comment_needs_the_owner(repo: Path) -> None:
+    path = repo / "skills" / "shinka" / "SKILL.md"
+    path.write_text(path.read_text().replace("hooks:\n  PreToolUse:", "hooks:\n# a note\n  PreToolUse:", 1))
+    done = git(repo, "commit", "-qam", "comment", owner=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    text = path.read_text()
+    path.write_text(text.replace('matcher: "Edit|Write|MultiEdit|NotebookEdit|Bash"', 'matcher: "Edit"', 1))
+    assert path.read_text() != text
+    assert refused(git(repo, "commit", "-qam", "hooks"), "what a project that links a skill runs: skills/shinka/SKILL.md")
+
+
+def approve_then_edit(repo: Path, setup: dict[str, str], path: str, old: str, new: str) -> subprocess.CompletedProcess[str]:
+    """Commit setup with the owner, then try to commit an edit of path without the owner. Puts the branch back
+    afterwards, so the next test does not start from this one's approved setup."""
+    start = head(repo)
+    for name, text in setup.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text)
+        git(repo, "add", name)
+    done = git(repo, "commit", "-qm", "setup", owner=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    text = (repo / path).read_text()
+    assert old in text, old
+    (repo / path).write_text(text.replace(old, new, 1))
+    git(repo, "add", path)
+    done = git(repo, "commit", "-qm", "edit")
+    git(repo, "reset", "-q", "--hard", start)
+    return done
+
+
+SKILL = "skills/search-router/SKILL.md"
+
+
+def test_an_edit_inside_an_approved_command_block_needs_the_owner(repo: Path) -> None:
+    md = (repo / SKILL).read_text() + "\n```!\ngit log -1\n```\n"
+    done = approve_then_edit(repo, {SKILL: md}, SKILL, "git log -1", "git log -2")
+    assert refused(done, f"what a project that links a skill runs: {SKILL}")
+
+
+def test_a_file_named_through_claude_skill_dir_needs_the_owner(repo: Path) -> None:
+    md = (repo / SKILL).read_text().replace("---\n", '---\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n'
+                                             '          command: python3 "${CLAUDE_SKILL_DIR}/tool.py"\n', 1)
+    tool = "skills/search-router/tool.py"
+    done = approve_then_edit(repo, {SKILL: md, tool: '"""Run by a hook."""\n'}, tool, "Run by", "Run, now, by")
+    assert refused(done, f"what a project that links a skill runs: {tool}")
+
+
+def test_a_frontmatter_after_a_blank_line_is_still_gated(repo: Path) -> None:
+    md = "\n" + (repo / SKILL).read_text().replace("---\n", "---\nallowed-tools: Bash\n", 1)
+    done = approve_then_edit(repo, {SKILL: md}, SKILL, "allowed-tools: Bash", "allowed-tools: Read")
+    assert refused(done, f"what a project that links a skill runs: {SKILL}")
+
+
+def test_a_named_file_outside_skills_needs_the_owner(repo: Path) -> None:
+    fragment = "skills/milestone-supervisor/project-settings.json"
+    text = (repo / fragment).read_text()
+    allow = "{{SKILL_DIR}}/run-milestones.sh:*)"
+    assert allow in text
+    text = text.replace(allow, allow + '", "Bash({{SKILL_DIR}}/../../NOTICE.md)', 1)
+    done = approve_then_edit(repo, {fragment: text}, "NOTICE.md", "\n", "\n\n")
+    assert refused(done, "what a project that links a skill runs: NOTICE.md")
+
+
+def test_a_symlink_replaced_by_a_file_needs_the_owner(repo: Path) -> None:
+    link = repo / "skills" / "search-router" / "extra.md"
+    link.symlink_to("SKILL.md")
+    git(repo, "add", "skills/search-router/extra.md")
+    done = git(repo, "commit", "-qm", "link", owner=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    link.unlink()
+    link.write_text("A plain file now.\n")
+    assert refused(git(repo, "commit", "-qam", "file"), "skills/search-router/extra.md")
+
+
+def test_a_gitlink_under_skills_needs_the_owner(repo: Path) -> None:
+    git(repo, "update-index", "--add", "--cacheinfo", f"160000,{head(repo)},skills/vendored")
+    assert refused(git(repo, "commit", "-qm", "gitlink"), "what a project that links a skill runs: skills/vendored")
+
+
+def test_a_tree_without_the_helper_blocks_the_commit(repo: Path) -> None:
+    git(repo, "rm", "-q", "scripts/gate/linked.py")
+    assert refused(git(repo, "commit", "-qm", "helper", owner=True), "has no scripts/gate/linked.py")
+
+
+MILESTONES = "skills/milestone-supervisor/project-settings.json"
+RUN_RULE = "{{SKILL_DIR}}/run-milestones.sh:*)"
+SPELLINGS = {  # a fragment rule naming a file, and the file it names
+    "link path": ("$CLAUDE_PROJECT_DIR/.claude/skills/milestone-supervisor/grade.py", "skills/milestone-supervisor/grade.py"),
+    "double slash": ("{{SKILL_DIR}}//helper.txt", "skills/milestone-supervisor/helper.txt"),
+    "sibling folder": ("{{SKILL_DIR}}-extra/tool.txt", "skills/milestone-supervisor-extra/tool.txt"),
+    "space": ("{{SKILL_DIR}}/my tool.txt", "skills/milestone-supervisor/my tool.txt"),
+}
+
+
+@pytest.mark.parametrize("spelling", sorted(SPELLINGS))
+def test_a_file_a_fragment_names_in_any_spelling_needs_the_owner(repo: Path, spelling: str) -> None:
+    rule, path = SPELLINGS[spelling]
+    text = (repo / MILESTONES).read_text()
+    assert RUN_RULE in text
+    setup = {MILESTONES: text.replace(RUN_RULE, RUN_RULE + f'", "Bash({rule})', 1)}
+    if not (repo / path).exists():
+        setup[path] = "# a tool\n"
+    done = approve_then_edit(repo, setup, path, "\n", "\n\n")
+    assert refused(done, f"what a project that links a skill runs: {path}")
+
+
+def test_an_installer_change_needs_the_owner(repo: Path) -> None:
+    append(repo / "scripts" / "link.sh", "# edited\n")
+    assert refused(git(repo, "commit", "-qam", "link"), "what a project that links a skill runs: scripts/link.sh")
+
+
+def test_a_skill_inside_a_skill_needs_the_owner(repo: Path) -> None:
+    path = "skills/search-router/.claude/skills/inner/SKILL.md"
+    (repo / path).parent.mkdir(parents=True)
+    (repo / path).write_text("---\nname: inner\ndescription: Inner.\n---\n")
+    git(repo, "add", path)
+    # lintel's baseline guard refuses any .claude/ path before linked.py, which lists it as well.
+    assert refused(git(repo, "commit", "-qm", "inner"), "needs the owner (LINTEL_OWNER=1)")
+
+
+def test_a_description_of_a_skill_with_hooks_needs_the_owner(repo: Path) -> None:
+    path = repo / "skills" / "shinka" / "SKILL.md"
+    text = path.read_text()
+    path.write_text(text.replace("description: Rules for", "description: Rules, for", 1))
+    assert path.read_text() != text
+    assert refused(git(repo, "commit", "-qam", "description"), "what a project that links a skill runs: skills/shinka/SKILL.md")

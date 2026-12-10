@@ -154,6 +154,15 @@ checks() {
     owner || fail "$own changed, and it decides what the gate accepts, so it needs the owner (LINTEL_OWNER=1). Restore it: git checkout $base -- $own" baselines
     echo "LINTEL_OWNER=1 allowed: $own changed"
   done
+  local linked path
+  [ -f "$WT/scripts/gate/linked.py" ] \
+    || fail "$head has no scripts/gate/linked.py, so the gate cannot tell what it changes in linked projects. Rebase it onto main, or push it from a worktree of that branch." checks
+  linked="$(python3 -I "$WT/scripts/gate/linked.py" "$base" "$head")" \
+    || fail "Could not work out what this change does to what linked projects run (the git error is above)." checks
+  if [ -n "$linked" ]; then
+    owner || fail "These change what a project that links a skill runs: ${linked//$'\n'/ }. That needs the owner (LINTEL_OWNER=1). Restore them: git checkout $base -- <path>" baselines
+    while read -r path; do echo "LINTEL_OWNER=1 allowed: $path"; done <<< "$linked"
+  fi
   for f in "$@"; do case "$f" in *.py|*.pyi) py+=("$f") ;; esac; done
   step "ruff (lintel base; baseline: ruff.toml per-file ignores)"
   if [ ${#py[@]} -gt 0 ]; then
