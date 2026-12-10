@@ -54,9 +54,13 @@ hand-written merge state can get past it, as can anyone who skips hooks, so thos
 ## When a check blocks you
 Read the error: it says what to do and links back here. Fix the code. A deliberate secret-shaped test fixture line
 ends with a `gitleaks:allow` comment. Baseline entries, suppressions, lint config, `scripts/check`, `scripts/gate/`,
-`.shellcheckrc` and anything under `.claude/` need the owner, who approves with `LINTEL_OWNER=1`; agents never set
-it or skip hooks (`.claude/hooks/guard_bash.py` refuses `--no-verify`, `SKIP=` and the rest, and refuses
-`git commit`, `push` and `merge` while `LINTEL_OWNER` is in the session's environment). If a rule is wrong, say so,
+`.shellcheckrc`, anything under `.claude/`, and what a project that links a skill runs need the owner, who approves
+with `LINTEL_OWNER=1`. That last is a skill's `hooks/`, its `project-settings.json`, its `SKILL.md` frontmatter
+beyond a one-line `name:` and `description:`, all of a `SKILL.md` that injects a command (`` !` ``), the files
+those name, a symlink under `skills/`, `scripts/link.sh`, `scripts/project-settings.py`, and a `manifest.json` change
+to where a skill links (`scripts/gate/linked.py`).
+Agents never set it or skip hooks (`.claude/hooks/guard_bash.py` refuses `--no-verify`, `SKIP=` and the rest, and
+refuses `git commit`, `push` and `merge` while `LINTEL_OWNER` is in the session's environment). If a rule is wrong, say so,
 so it gets fixed in [lintel](https://github.com/bishalu/lintel/blob/v0.2.2/python/README.md).
 
 ## Where things live
