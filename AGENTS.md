@@ -61,7 +61,7 @@ those name, a symlink under `skills/`, `scripts/link.sh`, `scripts/project-setti
 to where a skill links (`scripts/gate/linked.py`).
 Agents never set it or skip hooks (`.claude/hooks/guard_bash.py` refuses `--no-verify`, `SKIP=` and the rest, and
 refuses `git commit`, `push` and `merge` while `LINTEL_OWNER` is in the session's environment). If a rule is wrong, say so,
-so it gets fixed in [lintel](https://github.com/bishalu/lintel/blob/v0.2.2/python/README.md).
+so it gets fixed in [lintel](https://github.com/bishalu/lintel/blob/v0.2.3/python/README.md).
 
 ## Where things live
 - `skills/<name>/`: one skill each; `manifest.json` lists them. A link points at the folder, so anything added there
