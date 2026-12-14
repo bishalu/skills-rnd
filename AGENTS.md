@@ -44,16 +44,18 @@ agent guard, and the pinned tools (Ruff, ast-grep, shellcheck, pytest and duckdb
 common dir). How the hooks, linked worktrees, merges and pushes are judged, and the threat model:
 [lintel's Hooks](https://github.com/bishalu/lintel/blob/v0.3.0/python/README.md#hooks) and
 [Owner approval](https://github.com/bishalu/lintel/blob/v0.3.0/python/README.md#owner-approval).
-`scripts/gate/linked.py` judges merges the same way (lintel's `judged.py`).
+`scripts/gate/linked.py` judges merges the same way, and also refuses a merge that puts a file one side named
+together with an edit the other side made while it was unnamed.
 
 ## When a check blocks you
 Read the error: it says what to do and links back here. Fix the code. Baseline entries, suppressions, lint config,
 `lintel.toml`, `scripts/check`, `scripts/gate/`, `.shellcheckrc`, `.gitleaks.toml`, `.gitleaksignore`, anything
 under `.claude/`, and what a project that links a skill runs need the owner, who approves with `LINTEL_OWNER=1`.
 That last is a skill's `hooks/`, its `project-settings.json`, its `SKILL.md` frontmatter beyond a one-line `name:`
-and `description:`, all of a `SKILL.md` that injects a command (`` !` ``), the files those name, a symlink under
-`skills/`, `scripts/link.sh`, `scripts/project-settings.py`, and a
-`manifest.json` change to where a skill links (`scripts/gate/linked.py`).
+and `description:`, all of a `SKILL.md` that injects a command (`` !` ``), the files those name (and what a named
+symlink points to), a symlink under a skill's folder, `scripts/link.sh`, `scripts/project-settings.py`, and a
+`manifest.json` change to where a skill links (`scripts/gate/linked.py`); the same rules apply wherever
+`manifest.json` puts a skill.
 Agents never set it or skip hooks (`.claude/hooks/guard_bash.py`, lintel's guard, refuses `--no-verify`, `SKIP=` and
 the rest). The gate ignores `gitleaks:allow` comments: build a secret-shaped test fixture at runtime instead. If a
 rule is wrong, say so, so it gets fixed in [lintel](https://github.com/bishalu/lintel/blob/v0.3.0/python/README.md).

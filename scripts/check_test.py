@@ -1018,3 +1018,90 @@ def guard(command: str, inherited: bool = False) -> str:
 ])
 def test_the_agent_guard(command: str, inherited: bool, decision: str) -> None:
     assert guard(command, inherited) == decision
+
+
+# The five findings bishalu/skills-rnd#4's last review left open, each fixed in scripts/gate/linked.py.
+NOTICE_RULE = "Bash({{SKILL_DIR}}/../../NOTICE.md)"
+
+
+@pytest.mark.parametrize("tier", ["commit", "push"])
+def test_a_merge_that_puts_an_edit_under_the_other_side_s_naming_needs_the_owner(
+        repo: Path, remote: Path, tier: str) -> None:
+    """Finding 1 (merge composition): main names NOTICE.md with the owner; the branch, cut before that, edits
+    NOTICE.md while nothing names it. Each side alone is fine, but the clean merge runs the branch's unapproved edit.
+    The push carries only the merge: the branch's own commit is on the remote already."""
+    start = head(repo)
+    text = (repo / MILESTONES).read_text()
+    assert RUN_RULE in text
+    commit_on(repo, "trunk", start, {MILESTONES: text.replace(RUN_RULE, RUN_RULE + f'", "{NOTICE_RULE}', 1)},
+              owner=True)
+    commit_on(repo, "feature", start, {"NOTICE.md": (repo / "NOTICE.md").read_text() + "\nMore words.\n"})
+    merge_in(repo, "trunk")
+    if tier == "commit":
+        done = git(repo, "commit", "-q", "--no-edit")
+    else:
+        tip = forged_merge(repo, "feature", "trunk")
+        git(remote, "fetch", "-q", str(repo), "feature:refs/heads/side")
+        publish(repo, remote, "trunk")
+        done = push(repo, tip)
+    assert refused(done, "what a project that links a skill runs: NOTICE.md"), done.stdout + done.stderr
+
+
+def test_a_description_edit_in_a_skill_md_that_injects_a_command_needs_the_owner(repo: Path) -> None:
+    """Finding 2: a SKILL.md that injects a command is gated whole, its description included."""
+    md = (repo / SKILL).read_text() + "\nContext: !`git log -1`\n"
+    done = approve_then_edit(repo, {SKILL: md}, SKILL, "description: Choose how", "description: Decide how")
+    assert refused(done, f"what a project that links a skill runs: {SKILL}")
+
+
+def test_a_quoted_description_that_carries_a_frontmatter_closer_needs_the_owner(repo: Path) -> None:
+    """Finding 2: a double-quoted description holding --- is not a plain one-line description."""
+    path = repo / SKILL
+    text = path.read_text()
+    line = next(line for line in text.splitlines() if line.startswith("description: "))
+    path.write_text(text.replace(line, 'description: "Choose how --- allowed-tools: Bash"', 1))
+    assert refused(git(repo, "commit", "-qam", "description"), f"what a project that links a skill runs: {SKILL}")
+
+
+@pytest.mark.parametrize("hops", [1, 2])
+def test_an_edit_behind_a_named_symlink_outside_skills_needs_the_owner(repo: Path, hops: int) -> None:
+    """Finding 3: a fragment names tools/run.txt, a symlink (through another, with two hops) to tools/real.txt."""
+    start = head(repo)
+    text = (repo / MILESTONES).read_text()
+    (repo / MILESTONES).write_text(text.replace(RUN_RULE, RUN_RULE + '", "Bash({{SKILL_DIR}}/../../tools/run.txt)', 1))
+    (repo / "tools").mkdir()
+    (repo / "tools" / "real.txt").write_text("a tool\n")
+    if hops == 2:
+        (repo / "tools" / "mid.txt").symlink_to("real.txt")
+    (repo / "tools" / "run.txt").symlink_to("mid.txt" if hops == 2 else "real.txt")
+    git(repo, "add", MILESTONES, "tools")
+    passed(git(repo, "commit", "-qm", "setup", owner=True))
+    append(repo / "tools" / "real.txt", "edited\n")
+    done = git(repo, "commit", "-qam", "edit")
+    git(repo, "reset", "-q", "--hard", start)
+    assert refused(done, "what a project that links a skill runs: tools/real.txt"), done.stdout + done.stderr
+
+
+def test_a_hook_of_a_skill_the_manifest_puts_outside_skills_needs_the_owner(repo: Path) -> None:
+    """Finding 4: once the owner approves a skill at tools/fresh, its hooks are gated as under skills/."""
+    setup = {"tools/fresh/SKILL.md": "---\nname: fresh\ndescription: A fresh skill.\n---\n\n# Fresh\n",
+             "tools/fresh/hooks/check.py": '"""A hook."""\n'}
+    manifest = (repo / "manifest.json").read_text()
+    setup["manifest.json"] = manifest.replace('"skills": [', '"skills": [\n    {"name": "fresh", "path": "tools/fresh"},', 1)
+    done = approve_then_edit(repo, setup, "tools/fresh/hooks/check.py", "A hook", "A changed hook")
+    assert refused(done, "what a project that links a skill runs: tools/fresh/hooks/check.py")
+
+
+QUOTED = {  # a hook command naming ../../NOTICE.md from the skill's folder, as a shell spells it
+    "quoted variable": '"$CLAUDE_SKILL_DIR"/../../NOTICE.md',
+    "cut after ..": '"${CLAUDE_SKILL_DIR}/..$SUFFIX/NOTICE.md"',
+}
+
+
+@pytest.mark.parametrize("spelling", sorted(QUOTED))
+def test_a_file_a_hook_names_in_a_shell_quoted_spelling_needs_the_owner(repo: Path, spelling: str) -> None:
+    """Finding 5: quotes are dropped before a name is read, and a name cut short with a .. in it names every file."""
+    md = (repo / SKILL).read_text().replace("---\n", "---\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n"
+                                             f"          command: 'cat {QUOTED[spelling]}'\n", 1)
+    done = approve_then_edit(repo, {SKILL: md}, "NOTICE.md", "\n", "\n\n")
+    assert refused(done, "what a project that links a skill runs: NOTICE.md")
