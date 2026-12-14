@@ -1,11 +1,13 @@
 #!/usr/bin/env -S python3 -I
 """Claude Code PreToolUse hook: deny Bash commands that skip the commit gate.
 
-Also denies git commit, push and merge while LINTEL_OWNER is set in the hook's own environment: the hooks those
-commands run inherit it, and would take the agent's change as the owner's approval.
-
 Reads the hook event JSON on stdin. Prints a deny decision, or nothing to leave the normal permission flow alone.
 Matches the commands an agent types, not every spelling a determined one could build. Tests: test_guard_bash.py.
+
+lintel owns this file (claude/guard_bash.py); each repo carries a byte-identical copy at .claude/hooks/guard_bash.py,
+which `./scripts/check --install` writes and the gate checks. Deny reasons point at the `docs` key of lintel.toml's
+[gate] table (default AGENTS.md#when-a-check-blocks-you). A repo's own rules go in a second PreToolUse hook, which can
+import this one for `segments`, `simple_commands` and `deny` (see python/README.md#repo-guard-rules in lintel).
 """
 
 from __future__ import annotations
@@ -14,12 +16,12 @@ import json
 import os
 import re
 import sys
+import tomllib
+from pathlib import Path
 from typing import NamedTuple
 
 WHY = {
     "owner": "LINTEL_OWNER is the owner's approval switch, and agents never set or read it",
-    "owner-env": "LINTEL_OWNER is set in this session's environment, so the hooks would take this commit, push or merge "
-    "as the owner's approval",
     "no-verify": "--no-verify skips the git hooks",
     "commit-n": "git commit -n is --no-verify",
     "skip": "SKIP= makes pre-commit skip hooks",
@@ -27,7 +29,18 @@ WHY = {
     "git-config-hook": "git config on hook settings changes which hooks run",
     "uninstall": "pre-commit uninstall removes the hooks",
     "hooks-dir": "writing to .git/hooks changes the installed hooks",
+    "env-split": "env -S expands variables into the command, so the guard cannot read what it runs",
 }
+DEFAULT_DOCS = "AGENTS.md#when-a-check-blocks-you"
+# Set when the shell that started Claude Code exported it: every git hook a command triggers inherits it.
+INHERITED_OWNER = "LINTEL_OWNER" in os.environ
+OWNER_GATED_GIT = {"commit", "push", "merge", "rebase", "cherry-pick", "revert", "am", "pull"}
+PACKAGE_MANAGERS = {"npm", "pnpm", "yarn", "bun"}  # `npm run check` runs package.json's check script: ./scripts/check
+INHERITED_OWNER_REASON = (
+    "Blocked: this Claude session inherited LINTEL_OWNER from the shell that started it, so the git hooks would take "
+    "this command as the owner's approval. Owner approvals are given at your own terminal: restart Claude without "
+    "LINTEL_OWNER set (unset it in that shell first). See {docs}."
+)
 HEREDOC = re.compile(r"<-?\s*\\?(['\"]?)([^\s'\"<>;&|()]+)\1")
 OPS = {";", "&", "|", "(", ")"}
 SUBSTITUTION = "$()"
@@ -36,12 +49,14 @@ ASSIGNING_BUILTINS = {"export", "declare", "typeset", "readonly", "local"}
 PRE_COMMIT_NAMES = {"pre-commit", "pre_commit", "prek"}
 RESERVED_WORDS = {"if", "then", "elif", "else", "while", "until", "do", "{", "!"}
 WRAPPERS = {  # each wrapper, and its options that take the next word as their value
-    "env": {"-u", "--unset", "-C", "--chdir"},
+    "env": {"-u", "--unset", "-C", "--chdir"},  # -S / --split-string: see env_split
     "sudo": {"-u", "--user", "-g", "--group", "-D", "--chdir", "-C", "--close-from", "-p", "--prompt", "-r", "--role"}
-    | {"-t", "--type", "-U", "--other-user", "-R", "--chroot", "-T", "--command-timeout"},
+    | {"-t", "--type", "-U", "--other-user", "-R", "--chroot", "-T", "--command-timeout", "-a", "--auth-type"}
+    | {"-c", "--login-class"},
     "nice": {"-n", "--adjustment"},
     "timeout": {"-k", "--kill-after", "-s", "--signal"},
-    "xargs": {"-I", "-n", "-s", "-a", "-d", "-E", "-L", "-P", "--arg-file", "--delimiter", "--max-args", "--max-procs"},
+    "xargs": {"-I", "-n", "-s", "-a", "-d", "-E", "-L", "-P", "--arg-file", "--delimiter", "--max-args", "--max-procs"}
+    | {"--process-slot-var", "--max-lines", "--max-chars", "--eof", "--replace"},
     "stdbuf": {"-i", "-o", "-e", "--input", "--output", "--error"},
     "exec": {"-a"},
     "time": {"-f", "--format", "-o", "--output"},
@@ -74,7 +89,6 @@ CONFIG_WRITES = {
     "-e",
     "--edit",
 }
-OWNER_GATED = {"commit", "push", "merge"}  # the git commands whose hooks would read an inherited LINTEL_OWNER
 GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
 HOOK_WRITERS = {"rm", "mv", "cp", "ln", "chmod", "truncate", "tee", "sed", "perl", "unlink", "install"}
 FALLBACK = [
@@ -84,12 +98,10 @@ FALLBACK = [
     ("skip", re.compile(r"(^|[\s;&|(])SKIP=")),
     ("commit-n", re.compile(r"\bgit\b[^\n;&|]*\bcommit\b[^\n;&|]*\s-[A-Za-z]*n")),
 ]
-OWNER_GATED_FALLBACK = re.compile(r"\bgit\b[^\n;&|]*\b(?:commit|push|merge)\b")
-
-
-def owner_in_env() -> bool:
-    """Whether this hook inherited LINTEL_OWNER, as every command the agent runs would."""
-    return "LINTEL_OWNER" in os.environ
+GATE_FALLBACK = re.compile(  # what runs_gate matches, for commands the lexer cannot split
+    rf"\bgit\b[^\n;&|]*\b({'|'.join(OWNER_GATED_GIT)})\b|scripts/check|\.git/hooks/"
+    rf"|\b({'|'.join(PACKAGE_MANAGERS)})\b[^\n;&|]*\bcheck\b|\b({'|'.join(PRE_COMMIT_NAMES)})\b"
+)
 
 
 class Lexer:
@@ -218,6 +230,8 @@ def segments(text: str) -> list[list[str]]:
 
 def check_assignment(token: str) -> str | None:
     name = token.split("=", 1)[0]
+    if name == "LINTEL_OWNER":  # reached only when quotes split the literal the raw-text check looks for
+        return "owner"
     if name == "SKIP":
         return "skip"
     if "hookspath" in token.lower():
@@ -246,15 +260,39 @@ def scan_short_flags(cluster: str) -> tuple[bool, bool]:
     return False, False
 
 
-def check_git(args: list[str]) -> str | None:
+def git_subcommand_index(args: list[str]) -> int:
+    """Where the subcommand sits in git's arguments, past git's own options such as -C <dir>."""
     i = 0
     while i < len(args) and args[i].startswith("-"):
         i += 2 if args[i] in GIT_VALUE_OPTS else 1
+    return i
+
+
+def runs_gate(words: list[str]) -> bool:
+    """Whether a simple command runs the git hooks or the gate, whose owner checks pass on an inherited LINTEL_OWNER."""
+    if not words:
+        return False
+    cmd, args = os.path.basename(words[0]), words[1:]
+    operands = [a for a in args if not a.startswith("-")]
+    if cmd == "git":
+        i = git_subcommand_index(args)
+        return i < len(args) and args[i] in OWNER_GATED_GIT
+    if cmd in SHELLS:  # bash scripts/check
+        return runs_gate(operands[:1])
+    if cmd == "uvx" or (cmd in ("uv", "pipx") and operands[:1] == ["run"]):  # uvx pre-commit, uv run ./scripts/check
+        return runs_gate(operands[0 if cmd == "uvx" else 1 :])
+    if cmd in PACKAGE_MANAGERS:
+        return operands[:2] in (["run", "check"], ["run-script", "check"])
+    if cmd in PRE_COMMIT_NAMES:  # with no subcommand, pre-commit runs the hooks
+        return operands[:1] in ([], ["run"], ["hook-impl"])
+    return words[0] == "scripts/check" or words[0].endswith("/scripts/check") or ".git/hooks/" in words[0]
+
+
+def check_git(args: list[str]) -> str | None:
+    i = git_subcommand_index(args)
     if "hookspath" in " ".join(args[:i]).lower():
         return "hookspath"
     sub, rest = (args[i], args[i + 1 :]) if i < len(args) else ("", [])
-    if sub in OWNER_GATED and owner_in_env():
-        return "owner-env"
     if sub == "config" and any("hook" in a.lower() for a in rest) and is_hook_config_write(rest):
         return "git-config-hook"
     skip_next = False
@@ -289,10 +327,101 @@ def takes_value(option: str, value_opts: set[str]) -> bool:
     return False
 
 
+ENV_ESCAPES = {"f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
+
+
+class Expansion(ValueError):
+    """An env -S string expands a variable, so the words it runs are not in the command text."""
+
+
+def split_string(text: str) -> list[str]:
+    """The words GNU env -S (--split-string) makes of its value: whitespace splits, quotes group, `\\_` is a space in
+    quotes and a separator outside them, `\\c` ends the string, and a word starting with `#` begins a comment.
+    `${NAME}` raises Expansion: its value is not in the command."""
+    words: list[str] = []
+    word: str | None = None
+    quote = ""
+    i = 0
+    while i < len(text):
+        c = text[i]
+        i += 1
+        if quote == "'":
+            if c == "'":
+                quote = ""
+            elif c == "\\" and text[i : i + 1] in ("\\", "'"):
+                word = (word or "") + text[i]
+                i += 1
+            else:
+                word = (word or "") + c
+            continue
+        if c == "\\":
+            escape = text[i : i + 1]
+            i += 1
+            if escape == "c":
+                break
+            if escape == "_" and not quote:
+                if word is not None:
+                    words.append(word)
+                word = None
+            else:
+                word = (word or "") + (" " if escape == "_" else ENV_ESCAPES.get(escape, escape))
+        elif c == "$" and text[i : i + 1] == "{":
+            raise Expansion(text)
+        elif quote == '"':
+            if c == '"':
+                quote = ""
+            else:
+                word = (word or "") + c
+        elif c in "'\"":
+            quote, word = c, word or ""
+        elif c in " \t\n\r\f\v":
+            if word is not None:
+                words.append(word)
+            word = None
+        elif c == "#" and word is None:
+            break
+        else:
+            word = (word or "") + c
+    if quote:
+        raise ValueError("unterminated quote in env -S")
+    if word is not None:
+        words.append(word)
+    return words
+
+
+def env_split(seg: list[str], i: int) -> tuple[str, int] | None:
+    """When seg[i] is env's -S / --split-string option (alone, with its value attached, or ending a short-option
+    cluster such as -iS), its value and the index after it."""
+    word = seg[i]
+    following = (seg[i + 1], i + 2) if i + 1 < len(seg) else ("", i + 1)
+    name = word.split("=", 1)[0]
+    if len(name) >= 3 and "--split-string".startswith(name):  # getopt accepts any unambiguous prefix: --s
+        return (word.split("=", 1)[1], i + 1) if "=" in word else following
+    if not re.fullmatch(r"-[^-].*", word):
+        return None
+    for j, flag in enumerate(word[1:], start=1):
+        if flag in "uC":  # these take a value: the rest of the word, or the next word
+            return None
+        if flag == "S":
+            return (word[j + 1 :], i + 1) if word[j + 1 :] else following
+    return None
+
+
 def check_segment(seg: list[str]) -> str | None:
     i, wrapper = 0, None
     while i < len(seg):
         word = seg[i]
+        if wrapper == "env" and (split := env_split(seg, i)) is not None:
+            value, after = split
+            try:
+                words = split_string(value)
+            except Expansion:
+                return "env-split"
+            except ValueError:
+                return check_command(value) or "env-split"
+            if any("LINTEL_OWNER" in w for w in words):
+                return "owner"
+            return check_segment([*seg[:i], *words, *seg[after:]])
         if ASSIGN.match(word):
             found = check_assignment(word)
             if found:
@@ -308,6 +437,8 @@ def check_segment(seg: list[str]) -> str | None:
             break
         i += 1
     cmd, args = (os.path.basename(seg[i]), seg[i + 1 :]) if i < len(seg) else ("", [])
+    if INHERITED_OWNER and runs_gate(seg[i:]):
+        return "inherited-owner"
     if cmd in ASSIGNING_BUILTINS:
         return next((f for f in map(check_assignment, filter(ASSIGN.match, args)) if f), None)
     if cmd in SHELLS:
@@ -328,14 +459,45 @@ def check_segment(seg: list[str]) -> str | None:
     return None
 
 
+def simple_commands(command: str) -> list[list[str]] | None:
+    """The simple commands (lists of words) of a command line, including those inside $(...), backticks and
+    `bash -c`, `eval` and `env -S` strings; None when the lexer cannot split it. For repo guard rules."""
+    try:
+        segs = segments(command)
+    except ValueError:
+        return None
+    found: list[list[str]] = []
+    for seg in segs:
+        found.append(seg)
+        for n, word in enumerate(seg):
+            base = os.path.basename(word)
+            if base in SHELLS and n + 2 < len(seg) and re.fullmatch(r"-[a-z]*c[a-z]*", seg[n + 1]):
+                found += simple_commands(seg[n + 2]) or []
+            elif base == "eval":
+                found += simple_commands(" ".join(seg[n + 1 :])) or []
+            elif base == "env":
+                for k in range(n + 1, len(seg)):
+                    if (split := env_split(seg, k)) is not None:
+                        try:
+                            words = split_string(split[0])
+                        except ValueError:
+                            break
+                        found += simple_commands(" ".join(map(quote_word, [*words, *seg[split[1] :]]))) or []
+                        break
+    return found
+
+
+def quote_word(word: str) -> str:
+    return "'" + word.replace("'", "'\\''") + "'"
+
+
 def check_command(command: str) -> str | None:
     try:
         segs = segments(command)
     except ValueError:
-        found = next((name for name, pattern in FALLBACK if pattern.search(command)), None)
-        if not found and owner_in_env() and OWNER_GATED_FALLBACK.search(command):
-            return "owner-env"
-        return found
+        if INHERITED_OWNER and GATE_FALLBACK.search(command):
+            return "inherited-owner"
+        return next((name for name, pattern in FALLBACK if pattern.search(command)), None)
     return next((f for f in map(check_segment, segs) if f), None)
 
 
@@ -352,26 +514,41 @@ class Event(NamedTuple):
         return cls(command)
 
 
+def docs() -> str:
+    """Where deny reasons point: the `docs` key of [gate] in the project's lintel.toml, else AGENTS.md's section."""
+    root = Path(os.environ["CLAUDE_PROJECT_DIR"] if "CLAUDE_PROJECT_DIR" in os.environ else ".")
+    try:
+        gate = tomllib.loads((root / "lintel.toml").read_text()).get("gate", {})
+    except (OSError, ValueError):
+        return DEFAULT_DOCS
+    value = gate.get("docs") if isinstance(gate, dict) else None
+    return value if isinstance(value, str) and value else DEFAULT_DOCS
+
+
+def deny(reason: str) -> None:
+    """Print the PreToolUse decision that blocks the command, with the reason the agent sees."""
+    decision = {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}
+    sys.stdout.write(json.dumps({"hookSpecificOutput": decision}) + "\n")
+
+
 def main() -> None:
     command = Event.parse(json.load(sys.stdin)).command
     found = "owner" if "LINTEL_OWNER" in command else check_command(command)
     if not found:
         return
-    if found == "owner-env":
-        reason = (
-            f"Blocked: {WHY[found]}. Agents never carry the owner's approval. Stop and ask the owner to restart this "
-            "session without LINTEL_OWNER in its environment, or to make this commit from their own terminal. "
-            "See AGENTS.md#when-a-check-blocks-you."
-        )
-    else:
-        reason = (
-            f"Blocked: {WHY[found]}. Every commit and push must pass ./scripts/check, run by the pre-commit hooks. "
-            "Fix what the check reports instead. If an exception is truly needed, stop and ask the owner: "
-            "they make that commit from their own terminal with LINTEL_OWNER=1. See AGENTS.md."
-        )
-    decision = {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}
-    sys.stdout.write(json.dumps({"hookSpecificOutput": decision}) + "\n")
+    if found == "inherited-owner":
+        deny(INHERITED_OWNER_REASON.format(docs=docs()))
+        return
+    deny(f"Blocked: {WHY[found]}. Every commit and push must pass ./scripts/check, run by the pre-commit hooks. "
+         "Fix what the check reports instead. If an exception is truly needed, stop and ask the owner: "
+         f"they make that commit from their own terminal with LINTEL_OWNER=1. See {docs()}.")
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as error:
+        # Any failure must block: Claude Code lets the call run on every exit status but 2.
+        sys.stderr.write(f"Blocked: the guard could not read this command ({error}), so it is not allowed. See "
+                         f"{DEFAULT_DOCS}.\n")
+        raise SystemExit(2) from error

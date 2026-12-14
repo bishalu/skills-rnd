@@ -2,6 +2,7 @@
 """The paths a change makes to what a project that links a skill runs, so scripts/check can ask for the owner.
 
     python3 -I scripts/gate/linked.py BASE HEAD
+    python3 -I scripts/gate/linked.py --gate    (lintel.toml's step: BASE, HEAD, GATE_TIER and LINTEL from the gate)
 
 Prints each such path that differs between BASE (a commit, or the empty tree) and HEAD, one per line:
 - a symlink or a gitlink under skills/, at BASE or at HEAD: scripts/link.sh links a skill's folder, so either can
@@ -24,11 +25,17 @@ Prints each such path that differs between BASE (a commit, or the empty tree) an
   external source is added, moved or removed, or a string in an entry holds a tab or a line break, which link.sh's
   tab-separated rows would split into another entry.
 Exits non-zero, printing nothing on stdout, when git cannot answer or manifest.json cannot be read.
+
+--gate is the step lintel's gate runs on both tiers (lintel.toml). It judges what the change does itself, as the gate
+judges merges (lintel's python/judged.py): the commit tier the staged snapshot HEAD against its parents (HEAD and any
+MERGE_HEAD), the push tier the pushed commits from BASE to HEAD. Each path it finds needs the owner: it fails unless
+LINTEL_OWNER=1, and then prints what it allowed.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import posixpath
 import re
 import subprocess
@@ -260,17 +267,61 @@ def runs_in_linked_projects(path: str, named: tuple[set[str], set[str]], base: s
     return surface(old, injects) != surface(new, injects)
 
 
-def main() -> None:
-    if len(sys.argv) != 3:
-        sys.exit("usage: linked.py BASE HEAD")
-    base, head = sys.argv[1:]
+def linked(base: str, head: str) -> list[str]:
+    """The paths between base and head that change what a project that links a skill runs."""
     (base_prefixes, base_targets), (head_prefixes, head_targets) = named_files(base), named_files(head)
     named = (base_prefixes | head_prefixes, base_targets | head_targets)
     modes = linked_modes(base, head)
     changed = git("diff", "-z", "--name-only", "--no-renames", "--ignore-submodules=none", base, head).split("\0")
-    for path in filter(None, changed):
-        if path in modes or runs_in_linked_projects(path, named, base, head):
-            sys.stdout.write(path + "\n")
+    return [path for path in filter(None, changed) if path in modes or runs_in_linked_projects(path, named, base, head)]
+
+
+def judged_bases(lintel: str, ref: str, head: str, specs: list[str]) -> list[str]:
+    """lintel's judged.py: the commits to compare head with, so each listed commit is judged on its own changes."""
+    run = subprocess.run(["python3", "-I", os.path.join(lintel, "python", "judged.py"), ref, head, *specs],
+                         capture_output=True, text=True, check=False)
+    if run.returncode != 0:
+        sys.exit(f"linked.py: lintel's judged.py could not judge {head}: {run.stderr.strip()}")
+    return run.stdout.split()
+
+
+def gate() -> int:
+    """The gate step: what this commit or push changes in linked projects needs the owner."""
+    head, tier, lintel = os.environ["HEAD"], os.environ["GATE_TIER"], os.environ["LINTEL"]
+    if tier == "commit":  # BASE is the checkout's HEAD by name; the snapshot's own parents are what it is judged on
+        parents = git("rev-list", "--parents", "-n1", head).split()[1:]
+        ref = parents[0]
+        specs = [" ".join([head, *parents])] if len(parents) > 1 else []
+    else:
+        ref = os.environ["BASE"]
+        merges = git("rev-list", "--min-parents=2", head, "--not", "--remotes").split()
+        specs = git("rev-list", "--parents", head, "--not", "--remotes").splitlines() if merges else []
+    bases = judged_bases(lintel, ref, head, specs) if specs else [ref]
+    found = list(dict.fromkeys(path for base in bases for path in linked(base, head)))
+    if not found:
+        return 0
+    if "LINTEL_OWNER" in os.environ and os.environ["LINTEL_OWNER"] == "1":
+        sys.stdout.write(f"LINTEL_OWNER=1 allowed: {' '.join(found)}\n")
+        return 0
+    sys.stdout.write(f"These change what a project that links a skill runs: {' '.join(found)}. That needs the owner "
+                     f"(LINTEL_OWNER=1). Restore them: git checkout {ref} -- <path>\n")
+    return 1
+
+
+def main() -> None:
+    if sys.argv[1:] == ["--gate"]:
+        try:
+            sys.exit(gate())
+        except SystemExit as stop:
+            if isinstance(stop.code, str):
+                sys.stdout.write(stop.code + "\nCould not work out what this change does to what linked projects run "
+                                 "(the git error is above).\n")
+                sys.exit(2)
+            raise
+    if len(sys.argv) != 3:
+        sys.exit("usage: linked.py BASE HEAD | --gate")
+    for path in linked(*sys.argv[1:]):
+        sys.stdout.write(path + "\n")
 
 
 if __name__ == "__main__":

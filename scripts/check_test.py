@@ -21,7 +21,7 @@ SUPPRESS_PRINT = "# no" + "qa: T201"
 STOP_SUITES = '#!/usr/bin/env bash\necho "link.sh tests are stopped in this test clone" >&2\nexit 1\n'
 SUITES_REACHED = "link.sh tests failed"
 LINTEL = (ROOT / ".lint-config").resolve()
-JUDGED = "scripts/gate/judged.py"  # the merge-judging CLI the gate runs
+JUDGED = ".lint-config/python/judged.py"  # the merge-judging CLI the gate runs (lintel's)
 GATE = "scripts/gate/probe.py"  # an owner-gated gate file the clone fixture adds
 SETTINGS = ".claude/settings.json"
 OWNER = "the owner (LINTEL_OWNER=1)"
@@ -562,8 +562,8 @@ def test_a_commit_with_a_new_finding_is_refused(repo: Path, name: str, text: str
 
 
 def test_a_broken_agent_guard_is_refused(repo: Path) -> None:
-    """Refused even with the owner. Today the guard's own tests catch it; with lintel v0.3.0 the vendored guard must
-    equal the pinned lintel's (Appendix A row 16), which names --sync-guard."""
+    """Refused even with the owner: the vendored guard must equal the pinned lintel's (Appendix A row 16), which
+    names --sync-guard. Before lintel v0.3.0 the guard's own tests caught it."""
     guard = repo / ".claude" / "hooks" / "guard_bash.py"
     guard.write_text(guard.read_text().replace('"no-verify": "--no-verify skips', '"no-verify-off": "--no-verify skips'))
     git(repo, "add", ".claude/hooks/guard_bash.py")
@@ -885,8 +885,8 @@ def test_a_description_of_a_skill_with_hooks_needs_the_owner(repo: Path) -> None
     assert refused(git(repo, "commit", "-qam", "description"), "what a project that links a skill runs: skills/shinka/SKILL.md")
 
 
-# Characterization of the gate's other checks, so the move to lintel's shared gate keeps each one. A test whose
-# behaviour the move flips names its row in lintel's plan (Appendix A of
+# Characterization of the gate's other checks, kept from before the move to lintel's shared gate. A test whose
+# behaviour the move flipped names its row in lintel's plan (Appendix A of
 # docs/plans/2026-12-09-1821-refactor-shared-gate-v0-3-0-plan.md in bishalu/lintel) and says what it was.
 
 
@@ -933,39 +933,43 @@ def test_growing_the_file_baseline_needs_the_owner(repo: Path) -> None:
     assert owner_refused(git(repo, "commit", "-qm", "grow"), ".lintel-baseline.json")
 
 
-def test_lowering_the_file_baseline_by_hand_needs_no_owner(repo: Path) -> None:
-    """Flips with lintel v0.3.0 (Appendix A row 6, KTD6): .lintel-baseline.json becomes an owner path, so any
-    change to it, a shrink included, needs the owner."""
+def test_lowering_the_file_baseline_by_hand_needs_the_owner(repo: Path) -> None:
+    """Flipped by lintel v0.3.0 (Appendix A row 6, KTD6): .lintel-baseline.json is an owner path, so a shrink
+    needs the owner too. Before, only growth did."""
     set_baseline(repo, "scripts/project-settings_test.py", "validate-external-data", 1)
-    passed(git(repo, "commit", "-qm", "shrink"))
+    assert owner_refused(git(repo, "commit", "-qm", "shrink"), ".lintel-baseline.json")
+    passed(git(repo, "commit", "-qm", "shrink", owner=True))
 
 
 SC2115_FIX = ('rm -rf "$FAKE_WS_ROOT/$sb"', 'rm -rf "${FAKE_WS_ROOT:?}/$sb"')  # the baselined SC2115, fixed
 
 
-def test_fixing_a_baselined_finding_fails_until_the_baseline_is_pruned(repo: Path) -> None:
-    """Flips with lintel v0.3.0 (Appendix A row 12, Q5): fewer findings pass and print the prune command."""
+def test_fixing_a_baselined_finding_passes_and_prints_the_prune_command(repo: Path) -> None:
+    """Flipped by lintel v0.3.0 (Appendix A row 12, Q5): fewer findings pass and print the prune command. Before,
+    the commit failed until the baseline was pruned."""
     script = repo / "skills" / "milestone-supervisor" / "run-milestones.test.sh"
     text = script.read_text()
     assert text.count(SC2115_FIX[0]) == 1
     script.write_text(text.replace(*SC2115_FIX))
     done = git(repo, "commit", "-qam", "fix SC2115")
-    assert refused(done, "prune"), done.stdout + done.stderr
+    passed(done)
+    assert "file_baseline.py prune skills/milestone-supervisor/run-milestones.test.sh" in done.stdout + done.stderr
 
 
-def test_a_gitleaks_allow_comment_lets_a_fixture_line_through(repo: Path) -> None:
-    """Flips with lintel v0.3.0 (Appendix A row 5, Q4): inline allows are ignored unless lintel.toml opts in."""
+def test_a_gitleaks_allow_comment_does_not_let_a_secret_through(repo: Path) -> None:
+    """Flipped by lintel v0.3.0 (Appendix A row 5, Q4): inline allows are ignored, as lintel.toml does not opt in.
+    Before, the comment let the line through."""
     append(repo / "README.md", f'\naws_key = "{FAKE_KEY}"  # gitleaks:allow\n')
-    passed(git(repo, "commit", "-qam", "fixture"))
+    assert refused(git(repo, "commit", "-qam", "fixture"), "gitleaks found a secret")
 
 
-def test_an_owner_edit_to_the_agent_guard_is_committed(repo: Path) -> None:
-    """Flips with lintel v0.3.0 (Appendix A row 16, KTD4): the vendored guard must equal the pinned lintel's, so
-    even the owner's edit is refused, naming --sync-guard."""
+def test_an_owner_edit_to_the_agent_guard_is_refused(repo: Path) -> None:
+    """Flipped by lintel v0.3.0 (Appendix A row 16, KTD4): the vendored guard must equal the pinned lintel's, so
+    even the owner's edit is refused, naming --sync-guard. Before, the owner could commit it."""
     append(repo / ".claude" / "hooks" / "guard_bash.py", "\n# a local edit\n")
     git(repo, "add", ".claude/hooks/guard_bash.py")
     assert owner_refused(git(repo, "commit", "-qm", "guard"), ".claude/hooks/guard_bash.py")
-    passed(git(repo, "commit", "-qm", "guard", owner=True))
+    assert refused(git(repo, "commit", "-qm", "guard", owner=True), "--sync-guard")
 
 
 def test_a_hook_that_is_not_the_gate_s_blocks_the_gate(repo: Path) -> None:
@@ -1002,14 +1006,14 @@ def guard(command: str, inherited: bool = False) -> str:
     ("git push", True, "deny"),
     ("git merge main", True, "deny"),
     ("git status", True, "allow"),
-    # Flips with lintel v0.3.0 (Appendix A row 7): with LINTEL_OWNER inherited, the hooks of a rebase or a
-    # cherry-pick would take it too, so the guard denies them ...
-    ("git rebase main", True, "allow"),
-    ("git cherry-pick abc", True, "allow"),
+    # Flipped by lintel v0.3.0 (all four were allowed): with LINTEL_OWNER inherited, the hooks of a rebase or a
+    # cherry-pick would take it too, so the guard denies them (Appendix A row 7) ...
+    ("git rebase main", True, "deny"),
+    ("git cherry-pick abc", True, "deny"),
     # ... a split string is checked as the command it runs (lintel's env -S fix) ...
-    ('env -S "git commit -n -m x"', False, "allow"),
+    ('env -S "git commit -n -m x"', False, "deny"),
     # ... and `npm run check` while LINTEL_OWNER is inherited is denied (Appendix A row 9).
-    ("npm run check", True, "allow"),
+    ("npm run check", True, "deny"),
 ])
 def test_the_agent_guard(command: str, inherited: bool, decision: str) -> None:
     assert guard(command, inherited) == decision
