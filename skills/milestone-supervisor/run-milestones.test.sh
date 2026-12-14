@@ -1326,6 +1326,17 @@ for variant in none approved; do
   fi
 done
 
+scenario "integrate: a lintel pin bump or a lintel.toml change is a gate-config hit by default"
+mk_irepo; istatus irepo-0000000a:7
+sb_do irepo-0000000a "printf '[gate]\\n' > lintel.toml && mkdir .lint-config && git update-index --add --cacheinfo 160000,\$(git rev-parse HEAD),.lint-config" "pin lintel"
+sb_report irepo-0000000a 7
+RPRE="$(remote_head)"
+run_int irepo-0000000a
+assert_eq "$IRC" 2 "refused with 2"
+assert_grep '^    gate-config \.lint-config$' "$T/int.out" "the refusal names the lintel pin"
+assert_grep '^    gate-config lintel\.toml$' "$T/int.out" "the refusal names lintel.toml"
+assert_eq "$(remote_head)" "$RPRE" "nothing pushed"
+
 # ================================================================ U3.29 listed paths match whole
 scenario "integrate: an approval must name the hit's path whole, not a path containing it"
 for variant in longer exact; do
