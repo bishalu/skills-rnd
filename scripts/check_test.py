@@ -552,7 +552,7 @@ def test_merging_main_where_one_side_renamed_a_gate_file_the_other_edited_needs_
 
 @pytest.mark.parametrize(("name", "text", "message"), [
     ("scripts/ruff_probe.py", 'print("x")\n', "Ruff found the problems above"),
-    ("scripts/shell_probe.sh", "#!/usr/bin/env bash\nunused=1\n", "above the baseline"),
+    ("scripts/shell_probe.sh", "#!/usr/bin/env bash\nunused=1\n", "SC2034"),
     ("docs/probe.md", "See [the missing page](missing-page.md).\n", "Fix the doc named above"),
 ])
 def test_a_commit_with_a_new_finding_is_refused(repo: Path, name: str, text: str, message: str) -> None:
@@ -747,7 +747,8 @@ def test_a_skill_md_description_needs_no_owner(repo: Path) -> None:
 def test_a_symlink_under_skills_needs_the_owner(repo: Path, target: str) -> None:
     git(repo, "rm", "-rq", target)
     shutil.rmtree(repo / target, ignore_errors=True)
-    (repo / target).symlink_to("shinka" if target == "skills/search-router" else "../shinka/SKILL.md")
+    # A target whose text has no relative links, so lintel's doc check passes and the linked-projects check answers.
+    (repo / target).symlink_to("shinka" if target == "skills/search-router" else "../../LICENSE")
     git(repo, "add", target)
     assert refused(git(repo, "commit", "-qm", "symlink"), f"what a project that links a skill runs: {target}")
 
