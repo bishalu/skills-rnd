@@ -1068,7 +1068,10 @@ def test_a_merge_that_puts_an_edit_under_the_other_side_s_rule_needs_the_owner(
     """Finding 1 for every rule, not only naming: main changes, with the owner, what a rule covers (a SKILL.md's
     command block, manifest.json's skill folders); the branch, cut before that, edited a file the rule did not cover
     yet. Each side alone is fine, but the clean merge runs the branch's unapproved edit."""
-    commit_on(repo, "steps", head(repo), {SKILL: (repo / SKILL).read_text() + "\n" + STEPS}, owner=True)
+    # from the clone as the fixture made it: earlier tests commit injections and names onto start
+    pristine = git(repo, "log", "-1", "--format=%H", "--grep=stop the push tier at its first suite", "start").stdout.strip()
+    git(repo, "checkout", "-q", "-f", pristine)
+    commit_on(repo, "steps", pristine, {SKILL: (repo / SKILL).read_text() + "\n" + STEPS}, owner=True)
     start = head(repo)
     trunk, branch, path = COMPOSED[rule]
     for name, files, owner in (("trunk", trunk, True), ("feature", branch, False)):
