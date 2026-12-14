@@ -1050,7 +1050,8 @@ def test_a_merge_that_puts_an_edit_under_the_other_side_s_naming_needs_the_owner
 def test_a_description_edit_in_a_skill_md_that_injects_a_command_needs_the_owner(repo: Path) -> None:
     """Finding 2: a SKILL.md that injects a command is gated whole, its description included."""
     md = (repo / SKILL).read_text() + "\nContext: !`git log -1`\n"
-    done = approve_then_edit(repo, {SKILL: md}, SKILL, "description: Choose how", "description: Decide how")
+    line = next(line for line in md.splitlines() if line.startswith("description: "))  # an earlier test may edit it
+    done = approve_then_edit(repo, {SKILL: md}, SKILL, line, line + " Edited.")
     assert refused(done, f"what a project that links a skill runs: {SKILL}")
 
 
@@ -1083,13 +1084,15 @@ def test_an_edit_behind_a_named_symlink_outside_skills_needs_the_owner(repo: Pat
 
 
 def test_a_hook_of_a_skill_the_manifest_puts_outside_skills_needs_the_owner(repo: Path) -> None:
-    """Finding 4: once the owner approves a skill at tools/fresh, its hooks are gated as under skills/."""
-    setup = {"tools/fresh/SKILL.md": "---\nname: fresh\ndescription: A fresh skill.\n---\n\n# Fresh\n",
-             "tools/fresh/hooks/check.py": '"""A hook."""\n'}
+    """Finding 4: once the owner approves a skill at tools/outside, its hooks are gated as under skills/."""
+    setup = {"tools/outside/SKILL.md": "---\nname: outside\ndescription: A skill outside skills/.\n---\n\n# Outside\n",
+             "tools/outside/hooks/check.py": '"""A hook."""\n'}
     manifest = (repo / "manifest.json").read_text()
-    setup["manifest.json"] = manifest.replace('"skills": [', '"skills": [\n    {"name": "fresh", "path": "tools/fresh"},', 1)
-    done = approve_then_edit(repo, setup, "tools/fresh/hooks/check.py", "A hook", "A changed hook")
-    assert refused(done, "what a project that links a skill runs: tools/fresh/hooks/check.py")
+    assert '"name": "outside"' not in manifest
+    setup["manifest.json"] = manifest.replace(
+        '"skills": [', '"skills": [\n    {"name": "outside", "path": "tools/outside"},', 1)
+    done = approve_then_edit(repo, setup, "tools/outside/hooks/check.py", "A hook", "A changed hook")
+    assert refused(done, "what a project that links a skill runs: tools/outside/hooks/check.py")
 
 
 QUOTED = {  # a hook command naming ../../NOTICE.md from the skill's folder, as a shell spells it
