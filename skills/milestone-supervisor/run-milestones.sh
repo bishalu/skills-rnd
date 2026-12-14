@@ -166,7 +166,8 @@
 #   TEST_GLOBS / SNAPSHOT_GLOBS                  space-separated globs of test and snapshot files
 #   GATE_DEFINITION_GLOBS                        globs of the files that define what the gate runs
 #                                                (justfile, Makefile, package.json, pyproject.toml, runner
-#                                                configs, .github/); a change to one is a gate-config hit
+#                                                configs, .github/, lintel's .lint-config pin and lintel.toml);
+#                                                a change to one is a gate-config hit
 #                                                (defaults and matching rules at the integrate section)
 #   DRIFT_CHECKS="infra/terraform/host.tfvars:otel_endpoint .env:DB_ADDR"
 #                                                host-local <file>:<key> values naming infrastructure,
@@ -3149,7 +3150,7 @@ TEST_ASSERT_PATTERN="${TEST_ASSERT_PATTERN:-(^|[^A-Za-z0-9_])assert|expect\(|\.s
 TEST_DEF_PATTERN="${TEST_DEF_PATTERN:-(^|[^A-Za-z0-9_])(async +)?def +test|(^|[^A-Za-z0-9_])func +(Test|Benchmark|Example|Fuzz)[A-Z_]|(^|[^A-Za-z0-9_.])(it|test|describe|context)(\.[A-Za-z]+)? *\(|(^|[^A-Za-z0-9_])@Test($|[^A-Za-z0-9_])|(^|[^A-Za-z0-9_])function +test}"
 TEST_GLOBS="${TEST_GLOBS:-tests/ test/ __tests__/ e2e/ test_*.py *_test.py conftest.py *.test.* *.spec.* *_test.go *Test.java *Tests.java}"
 SNAPSHOT_GLOBS="${SNAPSHOT_GLOBS:-__snapshots__/ *.snap *-snapshots/}"
-GATE_DEFINITION_GLOBS="${GATE_DEFINITION_GLOBS:-justfile Makefile package.json pyproject.toml pytest.ini setup.cfg tox.ini conftest.py vitest.config.* jest.config.* playwright.config.* .github/}"
+GATE_DEFINITION_GLOBS="${GATE_DEFINITION_GLOBS:-justfile Makefile package.json pyproject.toml pytest.ini setup.cfg tox.ini conftest.py vitest.config.* jest.config.* playwright.config.* .github/ .lint-config lintel.toml}"
 
 path_matches() {
   # path_matches <path> <space-separated globs>

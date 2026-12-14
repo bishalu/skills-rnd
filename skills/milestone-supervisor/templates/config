@@ -159,4 +159,4 @@ MODEL=opus   # the cap for every milestone agent: Opus at most, never the superv
 # define what the gate runs: a change to one needs an owner approval, as does a change to any
 # repository file a step, GATE_SETUP or GATE_ENV names.
 # TEST_WEAKENING_PATTERN=... TEST_ASSERT_PATTERN=... TEST_GLOBS="tests/" SNAPSHOT_GLOBS="__snapshots__/"
-# GATE_DEFINITION_GLOBS="justfile package.json pyproject.toml .github/"
+# GATE_DEFINITION_GLOBS="justfile package.json pyproject.toml .github/ .lint-config lintel.toml"
