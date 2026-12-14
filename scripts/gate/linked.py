@@ -357,19 +357,36 @@ def linked(base: str, head: str) -> list[str]:
     return [path for path in filter(None, changed) if path in modes or runs_in_linked_projects(path, named, base, head)]
 
 
+def covers(ref: str, path: str) -> bool:
+    """Whether a rule at ref covers path, so a copy ref holds was judged under it: manifest.json and the installers
+    always; a file named there; in a skill's folder there, its hooks, .claude, project-settings.json, SKILL.md, or a
+    symlink or gitlink."""
+    if path == MANIFEST or path in INSTALLERS or is_named(path, named_files(ref)):
+        return True
+    found = skill_of(path, set(homes(ref).values()))
+    if found is None:
+        return False
+    inner = found[1]
+    return ("hooks" in inner or ".claude" in inner or inner in (["project-settings.json"], ["SKILL.md"])
+            or tree(ref).get(path, ("",))[0] in LINKED_MODES)
+
+
 def composed(merge: str) -> list[str]:
-    """The files a merge names whose copy there no parent that names them holds: one side's edit, made while nothing
-    named the file, put together with the other side's naming of it. Neither side's approval covered that."""
+    """The paths a merge changes in what linked projects run that neither side approved: for each parent, linked()
+    flags the path between that parent and the merge, or the parent holds the merge's copy while no rule there
+    covers it. That is one side's edit, made while no rule covered the file, put together with the other side's rule
+    (a name, a command block in a SKILL.md, a skill folder manifest.json moves). Neither side's approval covered it."""
     parents = git("rev-list", "--parents", "-n1", merge).split()[1:]
     if len(parents) < 2:
         return []
     candidates = {path for parent in parents
                   for path in git("diff", "-z", "--name-only", "--no-renames", "--ignore-submodules=none", parent,
                                   merge).split("\0") if path}
-    named = sorted(path for path in candidates if is_named(path, named_files(merge)))
-    return [path for path in named
-            if not any(is_named(path, named_files(parent)) and tree(parent).get(path) == tree(merge).get(path)
-                       for parent in parents)]
+    flagged = {parent: set(linked(parent, merge)) for parent in parents}
+    return sorted(path for path in candidates
+                  if all(path in flagged[parent]
+                         or (tree(parent).get(path) == tree(merge).get(path) and not covers(parent, path))
+                         for parent in parents))
 
 
 def judged_bases(lintel: str, ref: str, head: str, specs: list[str]) -> list[str]:
