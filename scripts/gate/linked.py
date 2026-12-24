@@ -32,9 +32,9 @@ Exits non-zero, printing nothing on stdout, when git cannot answer or manifest.j
 
 --gate is the step lintel's gate runs on both tiers (lintel.toml). It judges what the change does itself, as the gate
 judges merges (lintel's python/judged.py): the commit tier the staged snapshot HEAD against its parents (HEAD and any
-MERGE_HEAD), the push tier the pushed commits from BASE to HEAD. A merge also needs the owner for a file it names
-whose copy no parent that names it holds: one side's edit, made while nothing named the file, put together with the
-other side's naming of it, which neither side's approval covered. Each path it finds needs the owner: it fails unless
+MERGE_HEAD), the push tier the pushed commits from BASE to HEAD. A merge also needs the owner for a path
+no parent's approval covered (composed()): one side's edit, made while no rule covered the file, put together with the
+other side's rule, such as a name for it. Each path it finds needs the owner: it fails unless
 LINTEL_OWNER=1, and then prints what it allowed.
 """
 
@@ -357,17 +357,20 @@ def linked(base: str, head: str) -> list[str]:
     return [path for path in filter(None, changed) if path in modes or runs_in_linked_projects(path, named, base, head)]
 
 
-def covers(ref: str, path: str) -> bool:
-    """Whether a rule at ref covers path, so a copy ref holds was judged under it: manifest.json and the installers
-    always; a file named there; in a skill's folder there, its hooks, .claude, project-settings.json, SKILL.md, or a
-    symlink or gitlink."""
+def covers(ref: str, path: str, merge: str) -> bool:
+    """Whether a rule at ref covers path, so the copy ref and merge share was judged under it: manifest.json and the
+    installers always; a file named there; in a skill's folder there, its hooks, .claude, project-settings.json, or a
+    symlink or gitlink. A SKILL.md nothing names is judged by surface() alone, which lets a prose edit through, so in
+    a skill's folder it counts only while the merge does not name it either."""
     if path == MANIFEST or path in INSTALLERS or is_named(path, named_files(ref)):
         return True
     found = skill_of(path, set(homes(ref).values()))
     if found is None:
         return False
     inner = found[1]
-    return ("hooks" in inner or ".claude" in inner or inner in (["project-settings.json"], ["SKILL.md"])
+    if inner == ["SKILL.md"] and not is_named(path, named_files(merge)):
+        return True
+    return ("hooks" in inner or ".claude" in inner or inner == ["project-settings.json"]
             or tree(ref).get(path, ("",))[0] in LINKED_MODES)
 
 
@@ -385,7 +388,7 @@ def composed(merge: str) -> list[str]:
     flagged = {parent: set(linked(parent, merge)) for parent in parents}
     return sorted(path for path in candidates
                   if all(path in flagged[parent]
-                         or (tree(parent).get(path) == tree(merge).get(path) and not covers(parent, path))
+                         or (tree(parent).get(path) == tree(merge).get(path) and not covers(parent, path, merge))
                          for parent in parents))
 
 
