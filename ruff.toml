@@ -27,3 +27,8 @@ force-exclude = true
 "skills/shinka/tests/test_next_wave.py" = ["RUF100", "TID251"]
 "skills/shinka/tests/test_project.py" = ["RUF100", "TID251"]
 "skills/shinka/tests/test_rule_sha.py" = ["RUF100", "TID251"]
+
+# The agent guard is lintel's, vendored byte for byte (./scripts/check --sync-guard), and like the gate it needs
+# Python 3.11 (tomllib).
+[per-file-target-version]
+".claude/hooks/guard_bash.py" = "py311"

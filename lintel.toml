@@ -1,0 +1,27 @@
+# What lintel's shared gate runs in this repo beyond its own checks (lintel python/README.md#linteltoml).
+# Owner-gated, like scripts/check: a change needs LINTEL_OWNER=1.
+[gate]
+docs = "AGENTS.md#when-a-check-blocks-you"
+commit_tree = "worktree"
+file_baseline = { shellcheck = true }
+
+[[gate.step]]
+name = "what a project that links a skill runs (scripts/gate/linked.py)"
+run = ["bash", "-c", "[ -f scripts/gate/linked.py ] || { echo \"$HEAD has no scripts/gate/linked.py, so the gate cannot tell what it changes in linked projects. Rebase it onto main, or push it from a worktree of that branch.\"; exit 1; }; exec python3 -I scripts/gate/linked.py --gate"]
+
+[[gate.step]]
+name = "link.sh tests"
+run = ["bash", "scripts/link.test.sh"]
+tiers = ["push"]
+offline = true
+
+[[gate.step]]
+name = "pytest over scripts/ and the milestone and dispatch skills"
+run = ["uvx", "--offline", "-q", "--with", "duckdb==2.0.1", "pytest@8.4.2", "-q", "-p", "no:cacheprovider", "scripts",
+       "skills/dispatch-sandbox-agents", "skills/milestone-supervisor"]
+tiers = ["push"]
+offline = true
+
+[[gate.install.step]]
+name = "pytest and duckdb for the push suites (views_test.py and grade_test.py skip their duckdb cases without it)"
+run = ["uvx", "-q", "--with", "duckdb==2.0.1", "pytest@8.4.2", "--version"]
