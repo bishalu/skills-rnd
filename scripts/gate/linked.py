@@ -19,11 +19,11 @@ Prints each such path that differs between BASE (a commit, or the empty tree) an
   frontmatter to be found;
 - a file or folder, anywhere, that one of those names at BASE or at HEAD: {{SKILL_FILE_SH:<file>}} or
   {{SKILL_DIR}}/<file> in a fragment, .claude/skills/<name>/<file> or ${CLAUDE_SKILL_DIR}/<file> in what a SKILL.md
-  runs (in a fragment too), or a symlink's target, and what a named symlink points to, followed link by link. A bare
-  {{SKILL_DIR}}, ${CLAUDE_SKILL_DIR} or .claude/skills/<name> names the folder. Quotes are dropped and // read as /
-  before a name is read, so a shell-quoted spelling names what the shell would run; a name read out of text matches
-  as a prefix, since it stops at the first character the patterns do not take, and one cut short with a .. in it
-  could point anywhere, so it names every file;
+  runs (in a fragment too; a one-line name: or description: that needs no owner names nothing), or a symlink's target,
+  and what a named symlink points to, followed link by link. A bare {{SKILL_DIR}}, ${CLAUDE_SKILL_DIR} or
+  .claude/skills/<name> names the folder. Quotes are dropped and // read as / before a name is read, so a shell-quoted
+  spelling names what the shell would run; a name read out of text matches as a prefix, since it stops at the first
+  character the patterns do not take, and one cut short with a .. in it could point anywhere, so it names every file;
 - manifest.json when it changes where scripts/link.sh or scripts/project-settings.py find a skill: a skill already
   listed moves, a new one lives anywhere but skills/<its name> or has a name that is not one plain path segment, an
   external source is added, moved or removed, or a string in an entry holds a tab or a line break, which link.sh's
@@ -142,6 +142,15 @@ def split_skill_md(text: str) -> tuple[list[str], str] | None:
     return lines[start + 1:end], "\n".join(lines[end + 1:])
 
 
+def gated_frontmatter(frontmatter: list[str]) -> list[str]:
+    """The frontmatter lines the owner approves: none when all it holds is a one-line name: and description:, else
+    all of it, since those lines can break the YAML the rest is parsed from."""
+    keys = [m.group(1) for line in frontmatter if (m := UNGATED_KEY.fullmatch(line))]
+    ungated = all(UNGATED_KEY.fullmatch(line) and keys.count(line.split(":", 1)[0]) == 1
+                  and not ODD_BREAKS.search(line) for line in frontmatter)
+    return [] if ungated else frontmatter
+
+
 def surface(text: str | None, injects: bool) -> tuple[object, ...]:
     """What in a SKILL.md needs the owner to change: the frontmatter but for each one-line name: and description:,
     and all of it when either side injects a command (a description can carry the injection). Nothing for an absent
@@ -152,24 +161,19 @@ def surface(text: str | None, injects: bool) -> tuple[object, ...]:
     if parts is None or injects:
         return ("whole", text)
     frontmatter, body = parts
-    keys = [m.group(1) for line in frontmatter if (m := UNGATED_KEY.fullmatch(line))]
-    gated = [line for line in frontmatter
-             if not (UNGATED_KEY.fullmatch(line) and keys.count(line.split(":", 1)[0]) == 1
-                     and not ODD_BREAKS.search(line))]
-    if gated:
-        gated = frontmatter  # its name: and description: lines can break the YAML the rest is parsed from
-    return (tuple(gated), body if injects else None)
+    return (tuple(gated_frontmatter(frontmatter)), body if injects else None)
 
 
 def runs_text(text: str | None) -> str:
-    """The part of a SKILL.md Claude Code runs or obeys: its frontmatter, and all of it when it injects a command or
-    has no frontmatter."""
+    """The part of a SKILL.md Claude Code runs or obeys, which is what surface() gates: its gated frontmatter, and all
+    of it when it injects a command or has no frontmatter. A name read out of ungated text would count as the owner's
+    approval of the file it names (covers()), and nobody approved it."""
     if text is None:
         return ""
     parts = split_skill_md(text)
     if parts is None or any(mark in text for mark in INJECTION_MARKS):
         return text
-    return "\n".join(parts[0])
+    return "\n".join(gated_frontmatter(parts[0]))
 
 
 def unquoted(text: str) -> str:
